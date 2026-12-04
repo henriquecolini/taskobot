@@ -48,7 +48,7 @@ pub async fn send(app: &App, user: &User, kind: Kind) -> Result<()> {
     };
     match agent::run(app, user, request).await {
         Ok(text) if !text.trim().is_empty() => {
-            render::send(app, user.chat_id, &text, vec![]).await?;
+            render::send_markdown(app, user.chat_id, &text, vec![]).await?;
             agent::chat::remember(app, user.id, "bot", &text).await?;
         }
         other => {

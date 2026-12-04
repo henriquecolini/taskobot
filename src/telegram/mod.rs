@@ -2,6 +2,7 @@
 
 pub mod callbacks;
 pub mod commands;
+mod markdown;
 pub mod onboarding;
 pub mod queue;
 pub mod render;

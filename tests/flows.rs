@@ -719,3 +719,18 @@ async fn the_pages_google_requires_are_public() {
         assert!(String::from_utf8_lossy(&body).contains(expected), "{path}");
     }
 }
+
+#[tokio::test]
+async fn markdown_in_replies_is_rendered() {
+    let w = World::new().await;
+    w.onboard(OWNER, TOKEN).await;
+    w.plan(json!({ "reply": "**Friday** is free:\n- lunch <maybe>" }));
+    let mark = w.mark();
+    w.say(OWNER, "friday?").await;
+    w.settle().await;
+    let calls = w.telegram.lock().unwrap().calls[mark..].to_vec();
+    let (_, body) = calls.iter().find(|(m, _)| m == "sendmessage").expect("a reply");
+    assert_eq!(body["text"], "<b>Friday</b> is free:\n• lunch &lt;maybe&gt;");
+    assert_eq!(body["parse_mode"], "HTML");
+    assert_eq!(body["link_preview_options"]["is_disabled"], true);
+}

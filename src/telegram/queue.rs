@@ -219,14 +219,16 @@ async fn batch(app: &Arc<App>, user_id: i64) -> Result<()> {
     }
     let finished = match result {
         Ok(reply) => {
-            let reply = match reply {
+            match reply {
                 // A reply that did something but said nothing still shows what changed.
-                Some(r) if r.trim().is_empty() => journal::changes(ctx).await?.join("\n"),
-                Some(r) => r,
-                None => String::new(),
-            };
-            if !reply.trim().is_empty() {
-                render::send(app, user.chat_id, &reply, keyboard).await?;
+                Some(r) if r.trim().is_empty() => {
+                    let changes = journal::changes(ctx).await?.join("\n");
+                    if !changes.is_empty() {
+                        render::send(app, user.chat_id, &changes, keyboard).await?;
+                    }
+                }
+                Some(r) => render::send_markdown(app, user.chat_id, &r, keyboard).await?,
+                None => {}
             }
             show_pending(ctx).await?;
             true

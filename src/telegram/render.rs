@@ -4,9 +4,10 @@ use anyhow::Result;
 use jiff::civil::Date;
 use teloxide::{
     prelude::*,
-    types::{ChatId, InlineKeyboardButton, InlineKeyboardMarkup, ParseMode},
+    types::{ChatId, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, ParseMode},
 };
 
+use super::markdown;
 use crate::{
     App,
     domain::{agenda::Agenda, local, tasks::TaskView, users::User},
@@ -47,26 +48,55 @@ pub fn button(label: impl Into<String>, data: impl Into<String>) -> InlineKeyboa
     InlineKeyboardButton::callback(label.into(), data.into())
 }
 
+/// Link previews are off everywhere: Telegram would fetch any address that ended up in a message.
+const NO_PREVIEW: LinkPreviewOptions = LinkPreviewOptions {
+    is_disabled: true,
+    url: None,
+    prefer_small_media: false,
+    prefer_large_media: false,
+    show_above_text: false,
+};
+
+/// Sends one message as HTML, or as `plain` if Telegram rejects the markup.
+async fn deliver(app: &App, chat_id: i64, html: &str, plain: &str, keyboard: Option<&Keyboard>) -> Result<()> {
+    let request = |text: &str| {
+        let request = app
+            .bot
+            .send_message(ChatId(chat_id), text)
+            .link_preview_options(NO_PREVIEW);
+        match keyboard.filter(|k| !k.is_empty()) {
+            Some(k) => request.reply_markup(InlineKeyboardMarkup::new(k.clone())),
+            None => request,
+        }
+    };
+    if let Err(e) = request(html).parse_mode(ParseMode::Html).await {
+        if !matches!(&e, teloxide::RequestError::Api(_)) {
+            return Err(e.into());
+        }
+        // Deliver the words rather than nothing.
+        request(plain).await?;
+    }
+    Ok(())
+}
+
 /// Sends text that is already safe HTML. Buttons go under the last part.
 pub async fn send_html(app: &App, chat_id: i64, html: &str, keyboard: Keyboard) -> Result<()> {
     let parts = split(html);
     let last = parts.len().saturating_sub(1);
-    for (i, part) in parts.into_iter().enumerate() {
-        let mut request = app.bot.send_message(ChatId(chat_id), &part).parse_mode(ParseMode::Html);
-        if i == last && !keyboard.is_empty() {
-            request = request.reply_markup(InlineKeyboardMarkup::new(keyboard.clone()));
-        }
-        if let Err(e) = request.await {
-            // A split can cut a tag in half; deliver the words rather than nothing.
-            if !matches!(&e, teloxide::RequestError::Api(_)) {
-                return Err(e.into());
-            }
-            let mut plain = app.bot.send_message(ChatId(chat_id), part);
-            if i == last && !keyboard.is_empty() {
-                plain = plain.reply_markup(InlineKeyboardMarkup::new(keyboard.clone()));
-            }
-            plain.await?;
-        }
+    for (i, part) in parts.iter().enumerate() {
+        deliver(app, chat_id, part, part, (i == last).then_some(&keyboard)).await?;
+    }
+    Ok(())
+}
+
+/// Sends what Claude wrote, rendering its Markdown.
+pub async fn send_markdown(app: &App, chat_id: i64, text: &str, keyboard: Keyboard) -> Result<()> {
+    // Split first, so that no tag is cut in half.
+    let parts = split(text);
+    let last = parts.len().saturating_sub(1);
+    for (i, part) in parts.iter().enumerate() {
+        let keyboard = (i == last).then_some(&keyboard);
+        deliver(app, chat_id, &markdown::to_html(part), part, keyboard).await?;
     }
     Ok(())
 }

@@ -34,6 +34,8 @@ To run locally: copy `.env.example` to `.env`, fill it in, `set -a; . ./.env; se
 - Only the owner may store a Claude subscription token.
 - Anything containing a secret is intercepted before it is stored or shown to a model.
 - User-facing text goes in `src/i18n.rs`, in both languages.
+- Text Claude wrote is sent with `render::send_markdown`; everything else with `render::send`, so that titles
+  containing `*` or `_` stay as typed. Link previews stay off.
 - The system prompt is fixed when a session starts: facts that change belong in the per-turn preamble.
 
 ## Conventions

@@ -51,6 +51,8 @@ def resolve(value):
         return {k: resolve(v) for k, v in value.items()}
     if isinstance(value, list):
         return [resolve(v) for v in value]
+    if value == "$file0":
+        return "./" + next(iter(record["files"]))
     if isinstance(value, str) and value.startswith("$"):
         index, *path = value[1:].split(".")
         found = record["results"][int(index)]["value"]

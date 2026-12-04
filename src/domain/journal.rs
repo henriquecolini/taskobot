@@ -94,7 +94,7 @@ fn columns(table: &str) -> Result<&'static [&'static str]> {
             "task_id",
             "active",
         ],
-        "notes" => &["id", "user_id", "title", "body", "updated_at"],
+        "notes" => &["id", "user_id", "title", "body", "files", "updated_at"],
         "people" => &["id", "user_id", "name", "relation", "details", "birthday"],
         "list_items" => &["id", "user_id", "list", "text", "done"],
         "preferences" => &["id", "user_id", "text"],

@@ -91,15 +91,15 @@ pub struct World {
 
 impl World {
     pub async fn new() -> World {
-        let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/common/fake_claude.py");
-        World::with_claude(fake.to_string_lossy().into_owned()).await
+        World::configured(|_| {}).await
     }
 
     pub async fn with_claude(claude_bin: String) -> World {
-        World::build(claude_bin, "false".into(), "false".into()).await
+        World::configured(|cfg| cfg.claude_bin = claude_bin).await
     }
 
-    pub async fn build(claude_bin: String, ffmpeg_bin: String, whisper_bin: String) -> World {
+    pub async fn configured(change: impl FnOnce(&mut Config)) -> World {
+        let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/common/fake_claude.py");
         let google: google::Shared = Default::default();
         google
             .lock()
@@ -111,7 +111,7 @@ impl World {
         let telegram_url = serve(Router::new().fallback(bot_api).with_state(telegram.clone())).await;
         let mcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let cfg = Config {
+        let mut cfg = Config {
             telegram_token: "123:TELEGRAMSECRET".into(),
             allowed_ids: [OWNER, FRIEND].into(),
             owner_id: Some(OWNER),
@@ -123,16 +123,17 @@ impl World {
             http_addr: "127.0.0.1:0".parse().unwrap(),
             mcp_addr: mcp_listener.local_addr().unwrap(),
             default_timezone: "UTC".into(),
-            claude_bin,
-            whisper_bin,
+            claude_bin: fake.to_string_lossy().into_owned(),
+            whisper_bin: "false".into(),
             whisper_model: "none".into(),
-            ffmpeg_bin,
+            ffmpeg_bin: "false".into(),
             google_api_base: google_url.clone(),
             google_tasks_base: google_url.clone(),
             google_auth_url: "https://accounts.google.com/o/oauth2/v2/auth".into(),
             google_token_url: format!("{google_url}/token"),
             telegram_api_url: Some(telegram_url),
         };
+        change(&mut cfg);
         let app = Arc::new(App::new(cfg).await.unwrap());
         app.set_clock(ts(NOW));
         app.set_settle_ms(50);

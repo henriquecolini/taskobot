@@ -1,0 +1,30 @@
+# For Coolify ("Docker Compose" build pack) or `docker compose up -d` with a .env file. See docs/setup.md.
+services:
+  bot:
+    build:
+      context: .
+      args:
+        # The image is built where it runs, so let speech recognition use that CPU fully.
+        WHISPER_NATIVE: ${WHISPER_NATIVE:-ON}
+    restart: unless-stopped
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN}
+      # Empty means nobody: send the bot a message and read your ID in its log.
+      ALLOWED_TELEGRAM_IDS: ${ALLOWED_TELEGRAM_IDS:-}
+      OWNER_TELEGRAM_ID: ${OWNER_TELEGRAM_ID:-}
+      APP_SECRET: ${APP_SECRET:?set APP_SECRET}
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL to the public https URL}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?set GOOGLE_CLIENT_SECRET}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-UTC}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      # Database, backups, per-user agent files and the speech model.
+      - data:/data
+    expose:
+      - "8080"
+    stop_grace_period: 30s
+
+volumes:
+  data:

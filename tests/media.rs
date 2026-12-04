@@ -58,16 +58,14 @@ async fn oversized_files_are_refused() {
 #[tokio::test]
 async fn voice_notes_are_transcribed_and_echoed() {
     // Stand-ins for ffmpeg and whisper.cpp.
-    let fake = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/common/fake_claude.py");
     let scripts = tempfile::tempdir().unwrap();
     let whisper = scripts.path().join("whisper");
     std::fs::write(&whisper, "#!/bin/sh\necho ' comprar leite amanhã '\n").unwrap();
     std::fs::set_permissions(&whisper, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let w = World::build(
-        fake.to_string_lossy().into_owned(),
-        "true".into(),
-        whisper.to_string_lossy().into_owned(),
-    )
+    let w = World::configured(|cfg| {
+        cfg.ffmpeg_bin = "true".into();
+        cfg.whisper_bin = whisper.to_string_lossy().into_owned();
+    })
     .await;
     std::fs::create_dir_all(w.dir.path().join("models")).unwrap();
     std::fs::write(w.dir.path().join("models/ggml-none.bin"), b"model").unwrap();
@@ -86,4 +84,72 @@ async fn voice_notes_are_transcribed_and_echoed() {
             .unwrap()
             .contains("comprar leite amanhã")
     );
+}
+
+#[tokio::test]
+async fn a_file_kept_with_a_note_can_be_sent_back_and_is_pruned_when_unused() {
+    let w = World::new().await;
+    w.onboard(OWNER, TOKEN).await;
+    w.upload("card", b"policy 123");
+    w.plan(json!({ "reply": "Kept.", "calls": [
+        ["save_note", { "title": "Insurance", "body": "card", "attach": ["$file0"] }],
+    ] }));
+    w.message(OWNER, document("card", "card.pdf", 10)).await;
+    w.settle().await;
+    let folder = w.app.cfg.user_dir(w.user(OWNER).await.id).join("files");
+    let stored = std::fs::read_dir(&folder)
+        .unwrap()
+        .next()
+        .expect("a kept file")
+        .unwrap()
+        .path();
+    assert_eq!(std::fs::read(&stored).unwrap(), b"policy 123");
+
+    let mark = w.mark();
+    let results = w
+        .chat(
+            OWNER,
+            "send me my insurance card",
+            json!([
+                ["search_notes", { "query": "insurance" }],
+                ["send_note_files", { "id": "$0.0.id" }],
+                ["open_note_files", { "id": "$0.0.id" }],
+            ]),
+        )
+        .await;
+    assert_eq!(results[0][0]["files"], json!(["card.pdf"]));
+    assert!(results[2][0].as_str().unwrap().ends_with("card.pdf"));
+    let sent = w.telegram.lock().unwrap().calls[mark..]
+        .iter()
+        .find(|(m, _)| m == "senddocument")
+        .map(|(_, b)| b["raw"].as_str().unwrap().to_string())
+        .expect("the file was sent");
+    assert!(sent.contains("card.pdf") && sent.contains("policy 123"));
+
+    // Another user cannot reach it, and a path outside the turn folder cannot be attached.
+    w.onboard(FRIEND, "sk-ant-api03-friendkey_123456").await;
+    for call in [
+        json!(["send_note_files", { "id": results[0][0]["id"] }]),
+        json!(["save_note", { "title": "x", "body": "x", "attach": ["../../../taskobot.db"] }]),
+    ] {
+        w.plan(json!({ "calls": [call], "reply": "No." }));
+        w.say(FRIEND, "try").await;
+        w.settle().await;
+        assert_eq!(w.runs().last().unwrap()["results"][0]["error"], true);
+    }
+
+    // Still needed while the note exists; removed once nothing refers to it.
+    let age = || {
+        let file = std::fs::File::options().write(true).open(&stored).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(7200))
+            .unwrap();
+    };
+    age();
+    taskobot::domain::attachments::prune(&w.app).await.unwrap();
+    assert!(stored.exists());
+    for sql in ["DELETE FROM notes", "DELETE FROM journal"] {
+        sqlx::query(sql).execute(&w.app.db).await.unwrap();
+    }
+    taskobot::domain::attachments::prune(&w.app).await.unwrap();
+    assert!(!stored.exists());
 }

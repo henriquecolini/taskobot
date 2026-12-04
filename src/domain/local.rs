@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
 
-use super::{Ctx, Done, categories, journal, journal::Undo, meta, pending, reminders, tasks};
+use super::{Ctx, Done, attachments, categories, journal, journal::Undo, meta, pending, reminders, tasks};
 use crate::{
     i18n::{self, Msg, tf},
     timeutil,
@@ -479,6 +479,8 @@ pub struct Note {
     pub id: i64,
     pub title: String,
     pub body: String,
+    #[serde(serialize_with = "attachments::names")]
+    pub files: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -487,9 +489,15 @@ pub struct SaveNote {
     pub id: Option<i64>,
     pub title: String,
     pub body: String,
+    /// Files to keep with the note, by the paths listed under "Attached files"
+    pub attach: Option<Vec<String>>,
 }
 
 pub async fn save_note(ctx: Ctx<'_>, note: SaveNote) -> Result<Done> {
+    let mut added = Vec::new();
+    for path in note.attach.iter().flatten() {
+        added.push(attachments::keep(ctx, path).await?);
+    }
     let (id, before) = match note.id {
         Some(id) => {
             row_title(ctx, "notes", "title", id).await?;
@@ -516,6 +524,19 @@ pub async fn save_note(ctx: Ctx<'_>, note: SaveNote) -> Result<Done> {
             (id, None)
         }
     };
+    if !added.is_empty() {
+        let (current,): (String,) = sqlx::query_as("SELECT files FROM notes WHERE id = ?")
+            .bind(id)
+            .fetch_one(&ctx.app.db)
+            .await?;
+        let mut files = attachments::parse(&current);
+        files.extend(added);
+        sqlx::query("UPDATE notes SET files = ? WHERE id = ?")
+            .bind(serde_json::to_string(&files)?)
+            .bind(id)
+            .execute(&ctx.app.db)
+            .await?;
+    }
     let summary = tf(ctx.lang(), Msg::NoteSaved, &[("title", &note.title)]);
     journal::record_row(ctx, &summary, "notes", id, before).await?;
     Ok(Done::new(summary).with(serde_json::json!({ "id": id })))
@@ -530,7 +551,7 @@ pub async fn notes(ctx: Ctx<'_>, query: &str) -> Result<Vec<Note>> {
         .collect();
     if words.is_empty() {
         return Ok(sqlx::query_as(
-            "SELECT id, title, body FROM notes WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT 20",
+            "SELECT id, title, body, files FROM notes WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT 20",
         )
         .bind(ctx.user.id)
         .fetch_all(&ctx.app.db)
@@ -538,7 +559,7 @@ pub async fn notes(ctx: Ctx<'_>, query: &str) -> Result<Vec<Note>> {
     }
     for joiner in [" ", " OR "] {
         let found: Vec<Note> = sqlx::query_as(
-            "SELECT n.id, n.title, n.body FROM notes_fts f JOIN notes n ON n.id = f.rowid
+            "SELECT n.id, n.title, n.body, n.files FROM notes_fts f JOIN notes n ON n.id = f.rowid
              WHERE notes_fts MATCH ? AND n.user_id = ? ORDER BY rank LIMIT 20",
         )
         .bind(words.join(joiner))
@@ -774,12 +795,16 @@ pub async fn delete_preference(ctx: Ctx<'_>, id: i64) -> Result<Done> {
 pub async fn export(ctx: Ctx<'_>) -> Result<String> {
     let mut out = String::from("# taskobot export\n");
     out.push_str("\n## Notes\n");
-    let all_notes: Vec<Note> = sqlx::query_as("SELECT id, title, body FROM notes WHERE user_id = ? ORDER BY id")
-        .bind(ctx.user.id)
-        .fetch_all(&ctx.app.db)
-        .await?;
+    let all_notes: Vec<Note> =
+        sqlx::query_as("SELECT id, title, body, files FROM notes WHERE user_id = ? ORDER BY id")
+            .bind(ctx.user.id)
+            .fetch_all(&ctx.app.db)
+            .await?;
     for n in all_notes {
         out.push_str(&format!("\n### {}\n\n{}\n", n.title, n.body));
+        for file in attachments::parse(&n.files) {
+            out.push_str(&format!("\n- Attached file: {}\n", file.name));
+        }
     }
     out.push_str("\n## People\n\n");
     for p in people(ctx, "").await? {

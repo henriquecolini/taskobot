@@ -666,3 +666,60 @@ async fn a_moved_series_is_reported_once() {
         .collect();
     assert_eq!(moved.len(), 1, "{moved:?}");
 }
+
+#[tokio::test]
+async fn messages_survive_a_restart() {
+    let w = World::new().await;
+    w.onboard(OWNER, TOKEN).await;
+    w.onboard(FRIEND, "sk-ant-api03-friendkey_123456").await;
+    // As left behind by a crash: one turn half done, one message not yet started.
+    for (who, text, status) in [(OWNER, "half done", "working"), (FRIEND, "still waiting", "queued")] {
+        sqlx::query("INSERT INTO inbox (user_id, text, status, created_at) VALUES (?, ?, ?, ?)")
+            .bind(w.user(who).await.id)
+            .bind(text)
+            .bind(status)
+            .bind(ts(NOW))
+            .execute(&w.app.db)
+            .await
+            .unwrap();
+    }
+    w.plan(json!({ "reply": "Back." }));
+    let mark = w.mark();
+    taskobot::telegram::queue::resume(&w.app).await.unwrap();
+    w.settle().await;
+    // The queued message is answered; the interrupted one is not repeated without being asked.
+    assert_eq!(w.sent(FRIEND, mark), ["Back."]);
+    let retry = w.button(OWNER, mark, "retry:");
+    assert!(!w.sent(OWNER, mark).contains(&"Back.".to_string()));
+    let mark = w.mark();
+    w.press(OWNER, &retry).await;
+    w.settle().await;
+    assert_eq!(w.sent(OWNER, mark), ["Back."]);
+    assert!(
+        w.runs().last().unwrap()["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("half done")
+    );
+}
+
+#[tokio::test]
+async fn changes_to_the_bots_own_data_can_be_undone() {
+    let w = World::new().await;
+    w.onboard(OWNER, TOKEN).await;
+    let mark = w.mark();
+    w.chat(
+        OWNER,
+        "shopping and a note",
+        json!([["add_to_list", { "list": "shopping", "items": ["milk"] }], ["save_note", { "title": "Gate", "body": "code 12" }]]),
+    )
+    .await;
+    w.press(OWNER, &w.button(OWNER, mark, "undo:")).await;
+    for table in ["list_items", "notes"] {
+        let (n,): (i64,) = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+            .fetch_one(&w.app.db)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{table}");
+    }
+}

@@ -197,7 +197,13 @@ pub fn notes(lang: Lang, notes: &[local::Note]) -> String {
     }
     notes
         .iter()
-        .map(|n| format!("<b>{}</b>\n{}", escape(&n.title), escape(&n.body)))
+        .map(|n| {
+            let mut text = format!("<b>{}</b>\n{}", escape(&n.title), escape(&n.body));
+            for file in crate::domain::attachments::parse(&n.files) {
+                text.push_str(&format!("\n📎 {}", escape(&file.name)));
+            }
+            text
+        })
         .collect::<Vec<_>>()
         .join("\n\n")
 }

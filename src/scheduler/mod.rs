@@ -375,6 +375,7 @@ async fn housekeeping(app: &App) -> Result<()> {
     ] {
         sqlx::query(sql).bind(month_ago).execute(&app.db).await?;
     }
+    crate::domain::attachments::prune(app).await?;
     let cutoff = timeutil::local(month_ago, &timeutil::zone("UTC")).date().to_string();
     sqlx::query("DELETE FROM runs WHERE period < ?")
         .bind(cutoff)

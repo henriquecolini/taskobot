@@ -17,3 +17,15 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      # The same way Coolify builds it from docker-compose.yml.
+      - run: docker build --build-arg WHISPER_NATIVE=ON -t taskobot .
+      - run: docker run --rm taskobot sh -c 'claude --version && whisper-cli --help > /dev/null 2>&1 && ffmpeg -version > /dev/null && pdftoppm -v'

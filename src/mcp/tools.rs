@@ -8,7 +8,9 @@ use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-use crate::domain::{Ctx, agenda, categories, events, journal, local, pending, reminders, tasks, users};
+use crate::domain::{
+    Ctx, agenda, attachments, categories, events, journal, local, pending, reminders, tasks, users,
+};
 use crate::{
     i18n::{Msg, t, tf},
     timeutil,
@@ -131,7 +133,15 @@ pub fn definitions() -> Vec<Tool> {
         tool::<local::NewRoutine>("add_routine", "A repeating chore, kept as one open task at a time"),
         tool::<Nothing>("list_routines", "Active routines"),
         tool::<Id>("stop_routine", "Stop a routine"),
-        tool::<local::SaveNote>("save_note", "Save or rewrite a note"),
+        tool::<local::SaveNote>(
+            "save_note",
+            "Save or rewrite a note, optionally keeping attached files with it",
+        ),
+        tool::<Id>("send_note_files", "Send the files kept with a note to the user's chat"),
+        tool::<Id>(
+            "open_note_files",
+            "Get readable paths for the files kept with a note, to open with Read",
+        ),
         tool::<Query>("search_notes", "Search notes"),
         tool::<Id>("delete_note", "Ask the user to confirm deleting a note"),
         tool::<local::SavePerson>("save_person", "Remember facts about someone (matched by name)"),
@@ -212,6 +222,8 @@ pub async fn call(ctx: Ctx<'_>, name: &str, a: Value) -> Result<Value> {
         "save_note" => out(local::save_note(ctx, args(a)?).await?),
         "search_notes" => out(local::notes(ctx, &args::<Query>(a)?.query).await?),
         "delete_note" => out(local::delete_note(ctx, args::<Id>(a)?.id).await?),
+        "send_note_files" => out(attachments::send(ctx, args::<Id>(a)?.id).await?),
+        "open_note_files" => out(attachments::open(ctx, args::<Id>(a)?.id).await?),
         "save_person" => out(local::save_person(ctx, args(a)?).await?),
         "find_people" => out(local::people(ctx, &args::<Query>(a)?.query).await?),
         "delete_person" => out(local::delete_person(ctx, args::<Id>(a)?.id).await?),

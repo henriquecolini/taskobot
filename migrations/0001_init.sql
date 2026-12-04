@@ -133,6 +133,8 @@ CREATE TABLE notes (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   body TEXT NOT NULL,
+  -- Attached files as JSON: [{"stored": ..., "name": ...}]
+  files TEXT NOT NULL DEFAULT '[]',
   updated_at INTEGER NOT NULL
 );
 CREATE VIRTUAL TABLE notes_fts USING fts5(title, body, content='notes', content_rowid='id', tokenize='unicode61 remove_diacritics 2');

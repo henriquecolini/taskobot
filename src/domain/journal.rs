@@ -1,6 +1,8 @@
 //! Every change is recorded with what is needed to reverse it. Undo refuses when the item has
 //! changed since, so it never silently overwrites a newer edit.
 
+use std::collections::HashMap;
+
 use anyhow::{Result, bail};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -234,6 +236,8 @@ pub async fn undo_turn(ctx: Ctx<'_>, turn: &str) -> Result<UndoReport> {
     .fetch_all(&ctx.app.db)
     .await?;
     let mut report = UndoReport::default();
+    // Reverting gives a Google item a new version. Earlier changes of the same turn must accept it.
+    let mut reverted = HashMap::new();
     for (id, summary, op) in rows {
         // Claim the entry first so a double tap cannot undo it twice.
         let claimed = sqlx::query("UPDATE journal SET undone = 1 WHERE id = ? AND undone = 0")
@@ -244,7 +248,7 @@ pub async fn undo_turn(ctx: Ctx<'_>, turn: &str) -> Result<UndoReport> {
         if claimed == 0 {
             continue;
         }
-        match apply(ctx, serde_json::from_str(&op)?).await {
+        match apply(ctx, serde_json::from_str(&op)?, &mut reverted).await {
             Ok(true) => report.undone.push(summary),
             Ok(false) => report.conflicts.push(summary),
             Err(e) if google::is_not_found(&e) => report.conflicts.push(summary),
@@ -260,13 +264,19 @@ pub async fn undo_turn(ctx: Ctx<'_>, turn: &str) -> Result<UndoReport> {
     Ok(report)
 }
 
-/// `false` means the item changed since and was left alone.
-async fn apply(ctx: Ctx<'_>, op: Undo) -> Result<bool> {
+/// Whether an item is still as the change being reverted left it.
+fn same(reverted: &HashMap<String, String>, item: &str, current: &str, recorded: &str) -> bool {
+    current == recorded || reverted.get(item).is_some_and(|v| v == current)
+}
+
+/// `false` means the item changed since and was left alone. `reverted` maps item ids to the version
+/// this undo left them at.
+async fn apply(ctx: Ctx<'_>, op: Undo, reverted: &mut HashMap<String, String>) -> Result<bool> {
     let google = ctx.google();
     let user = ctx.user.id;
     match op {
         Undo::EventCreated { calendar, event, etag } => {
-            if google.event(&calendar, &event).await?.etag != etag {
+            if !same(reverted, &event, &google.event(&calendar, &event).await?.etag, &etag) {
                 return Ok(false);
             }
             google.delete_event(&calendar, &event).await?;
@@ -279,17 +289,19 @@ async fn apply(ctx: Ctx<'_>, op: Undo) -> Result<bool> {
             before,
             etag,
         } => {
-            if google.event(&calendar, &event).await?.etag != etag {
+            if !same(reverted, &event, &google.event(&calendar, &event).await?.etag, &etag) {
                 return Ok(false);
             }
             google.patch_event(&calendar, &event, &before).await?;
+            reverted.insert(event.clone(), google.event(&calendar, &event).await?.etag);
             crate::sync::absorb(ctx, &calendar, &event).await?;
         }
         Undo::EventMoved { from, to, event, etag } => {
-            if google.event(&to, &event).await?.etag != etag {
+            if !same(reverted, &event, &google.event(&to, &event).await?.etag, &etag) {
                 return Ok(false);
             }
             google.move_event(&to, &event, &from).await?;
+            reverted.insert(event.clone(), google.event(&from, &event).await?.etag);
             sqlx::query("UPDATE item_meta SET container_id = ? WHERE user_id = ? AND item_id = ?")
                 .bind(&from)
                 .bind(user)
@@ -311,7 +323,7 @@ async fn apply(ctx: Ctx<'_>, op: Undo) -> Result<bool> {
             crate::sync::absorb(ctx, &calendar, &event).await?;
         }
         Undo::TaskCreated { list, task, updated } => {
-            if google.task(&list, &task).await?.updated != updated {
+            if !same(reverted, &task, &google.task(&list, &task).await?.updated, &updated) {
                 return Ok(false);
             }
             google.delete_task(&list, &task).await?;
@@ -323,10 +335,11 @@ async fn apply(ctx: Ctx<'_>, op: Undo) -> Result<bool> {
             before,
             updated,
         } => {
-            if google.task(&list, &task).await?.updated != updated {
+            if !same(reverted, &task, &google.task(&list, &task).await?.updated, &updated) {
                 return Ok(false);
             }
             let restored = google.patch_task(&list, &task, &before).await?;
+            reverted.insert(task, restored.updated.clone());
             super::tasks::refresh_reminder(ctx, &restored).await?;
         }
         Undo::TaskDeleted { list, copy } => {

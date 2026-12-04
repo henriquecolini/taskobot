@@ -53,6 +53,10 @@ struct NewReminder {
     /// Keep nagging until done
     #[serde(default)]
     persistent: bool,
+    /// Also ring the phone loudly until acknowledged. Only when the user asks for an alarm or a
+    /// preference of theirs says so.
+    #[serde(default)]
+    alarm: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -212,14 +216,14 @@ pub async fn call(ctx: Ctx<'_>, name: &str, a: Value) -> Result<Value> {
         }
         "add_reminder" => {
             let r: NewReminder = args(a)?;
-            out(reminders::add_custom(ctx, &r.title, &r.at, r.persistent).await?)
+            out(reminders::add_custom(ctx, &r.title, &r.at, r.persistent, r.alarm).await?)
         }
         "list_reminders" => {
             let tz = ctx.tz();
             let list = reminders::upcoming(ctx.app, ctx.user.id, 50).await?;
             Ok(list
                 .iter()
-                .map(|r| json!({ "id": r.id, "title": r.title, "kind": r.kind, "at": timeutil::rfc3339(r.fire_at, &tz) }))
+                .map(|r| json!({ "id": r.id, "title": r.title, "kind": r.kind, "alarm": r.alarm, "at": timeutil::rfc3339(r.fire_at, &tz) }))
                 .collect())
         }
         "cancel_reminder" => out(reminders::cancel(ctx, args::<Id>(a)?.id).await?),

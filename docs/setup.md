@@ -48,6 +48,7 @@ Google needs a domain name for the redirect address; a bare IP address is not ac
 | `APP_SECRET` | `openssl rand -hex 32`. Keep a copy; changing it disconnects every account |
 | `PUBLIC_URL` | `https://bot.example.com`, matching the redirect URI |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From step 2 |
+| `PUSHOVER_TOKEN` | Optional. Enables loud phone alarms (section 6) |
 | `DEFAULT_TIMEZONE` | Optional. Used until Google tells the bot yours |
 | `WHISPER_MODEL` | Optional, default `small`. `base` is faster, `medium` more accurate and heavier |
 | `WHISPER_NATIVE` | Optional, default `ON`. Set `OFF` if you build the image on a different CPU than it runs on |
@@ -76,6 +77,23 @@ it should use, offers to create Personal, Work, Health and Home, and asks for Cl
 - **Others:** paste an Anthropic API key from the [Claude console](https://console.anthropic.com).
 
 The first voice note downloads the speech model (about 470 MB for `small`).
+
+## 6. Phone alarms (optional)
+
+Alarms ring your phone until you acknowledge them. They go through [Pushover](https://pushover.net), a paid app
+(a one-time purchase per platform after a free trial).
+
+1. Create a Pushover account and install the app on your phone.
+2. At [pushover.net/apps/build](https://pushover.net/apps/build), create an application (call it `taskobot`).
+3. Set its **API Token** as `PUSHOVER_TOKEN` on the server and redeploy.
+4. Send `/alarm` to the bot, then send your **User Key** (not the API token). The bot deletes the message and
+   rings a test.
+5. Make sure the test is loud with the phone on silent. On Android, let Pushover's emergency notifications
+   override Do Not Disturb; on iPhone, enable **Critical Alerts** for emergency priority in Pushover's settings.
+
+Then just ask: "wake me at 6:40", or "ring me two hours before the flight". An unanswered alarm repeats every 30
+seconds for 25 minutes. Answering the bot's message in Telegram stops it too. An alarm needs the server, the
+internet and your phone's connection to all be working, so keep an ordinary alarm for anything you cannot miss.
 
 ## Keeping it
 

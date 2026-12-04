@@ -7,6 +7,7 @@ pub mod google;
 pub mod http;
 pub mod i18n;
 pub mod mcp;
+pub mod pushover;
 pub mod scheduler;
 pub mod stt;
 pub mod sync;

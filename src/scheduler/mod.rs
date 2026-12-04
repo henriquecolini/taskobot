@@ -11,7 +11,7 @@ use jiff::civil::{Time, Weekday};
 use crate::{
     App, agent,
     domain::{
-        Ctx,
+        Ctx, alarms,
         events::describe,
         journal, local, new_turn_id,
         reminders::{self, Reminder, kind},
@@ -25,6 +25,8 @@ use crate::{
 };
 
 const TICK: Duration = Duration::from_secs(30);
+/// An alarm found this late, after downtime, would only startle: it is announced without ringing.
+const ALARM_LATE: i64 = 30 * 60;
 /// Google is polled every this many ticks.
 const SYNC_EVERY: u64 = 10;
 
@@ -141,7 +143,7 @@ fn message(user: &User, r: &Reminder, app: &App) -> (String, Keyboard) {
     let hour = || button(t(lang, Msg::ButtonSnooze1h), data("1h"));
     let tomorrow = || button(t(lang, Msg::ButtonSnoozeTomorrow), data("tom"));
     let title = [("title", r.title.as_str()), ("when", when.as_str())];
-    match r.kind.as_str() {
+    let (text, mut keyboard) = match r.kind.as_str() {
         kind::EVENT => (tf(lang, Msg::ReminderEvent, &title), vec![vec![done(), hour()]]),
         kind::TASK => (
             tf(lang, Msg::ReminderTask, &title),
@@ -172,7 +174,12 @@ fn message(user: &User, r: &Reminder, app: &App) -> (String, Keyboard) {
             tf(lang, Msg::ReminderCustom, &title),
             vec![vec![done(), hour(), tomorrow()]],
         ),
+    };
+    // Waking up often takes one more round.
+    if let Some(row) = keyboard.first_mut().filter(|_| r.alarm) {
+        row.insert(1, button(t(lang, Msg::ButtonSnooze10m), data("10m")));
     }
+    (text, keyboard)
 }
 
 async fn deliver_due(app: &App, user: &User) -> Result<()> {
@@ -192,6 +199,7 @@ async fn deliver_due(app: &App, user: &User) -> Result<()> {
             attempts: r.attempts,
             subject_ts: r.subject_ts,
             fire_at: r.fire_at,
+            alarm: r.alarm,
         };
         match policy::delivery(&item, now, &user.settings, &tz) {
             policy::Delivery::Drop => {
@@ -236,7 +244,24 @@ async fn deliver_due(app: &App, user: &User) -> Result<()> {
             }
             once(app, user.id, "nudge", &format!("{today}:{}:{}", r.id, r.attempts)).await?;
         }
-        let (text, keyboard) = message(user, &r, app);
+        let (mut text, keyboard) = message(user, &r, app);
+        // The receipt is saved at once, so a failure further on cannot ring a second time.
+        if r.alarm && r.attempts == 0 && r.receipt.is_none() && now - r.fire_at <= ALARM_LATE {
+            match alarms::ring(app, user.id, &text, alarms::EXPIRE).await {
+                Ok(receipt) => {
+                    sqlx::query("UPDATE reminders SET receipt = ? WHERE id = ?")
+                        .bind(receipt)
+                        .bind(r.id)
+                        .execute(&app.db)
+                        .await?;
+                }
+                Err(e) => {
+                    tracing::warn!(user = user.id, "alarm failed: {e:#}");
+                    let warning = tf(user.lang, Msg::AlarmFailed, &[("error", &e.to_string())]);
+                    text = format!("{text}\n\n{warning}");
+                }
+            }
+        }
         render::send(app, user.chat_id, &text, keyboard).await?;
         agent::chat::remember(app, user.id, "bot", &text).await?;
         let sent = r.attempts + 1;

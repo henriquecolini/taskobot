@@ -7,6 +7,8 @@ use crate::{App, crypto};
 pub const GOOGLE: &str = "google";
 /// A Claude subscription token or an Anthropic API key.
 pub const CLAUDE: &str = "claude";
+/// A Pushover user key.
+pub const PUSHOVER: &str = "pushover";
 
 pub async fn put(app: &App, user_id: i64, kind: &str, plain: &[u8]) -> Result<()> {
     let sealed = crypto::encrypt(&app.cfg.app_secret, user_id, plain)?;

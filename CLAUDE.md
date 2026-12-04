@@ -33,6 +33,7 @@ To run locally: copy `.env.example` to `.env`, fill it in, `set -a; . ./.env; se
   `--bare` (it ignores subscription logins) or tools that fetch URLs or run commands.
 - Only the owner may store a Claude subscription token.
 - Anything containing a secret is intercepted before it is stored or shown to a model.
+- An alarm is only set when the user asks (or a preference of theirs says so), and never promised when it cannot ring.
 - User-facing text goes in `src/i18n.rs`, in both languages.
 - Text Claude wrote is sent with `render::send_markdown`; everything else with `render::send`, so that titles
   containing `*` or `_` stay as typed. Link previews stay off.

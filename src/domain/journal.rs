@@ -120,6 +120,7 @@ fn columns(table: &str) -> Result<&'static [&'static str]> {
             "persistent",
             "attempts",
             "status",
+            "alarm",
         ],
         _ => bail!("unknown table"),
     })

@@ -172,3 +172,35 @@ async fn a_real_agent_manages_calendars() {
     w.press(OWNER, &w.button(OWNER, mark, "ok:")).await;
     assert!(!names().contains(&"Health".to_string()));
 }
+
+#[tokio::test]
+#[ignore = "calls the real Claude CLI"]
+async fn a_real_agent_sets_alarms_only_when_asked() {
+    let scripts = tempfile::tempdir().unwrap();
+    let w = World::with_claude(wrapper(scripts.path())).await;
+    w.onboard(OWNER, TOKEN).await;
+    w.say(OWNER, common::pushover::KEY).await;
+    let say = |text: &'static str| {
+        let w = &w;
+        async move {
+            let mark = w.mark();
+            w.say(OWNER, text).await;
+            w.settle().await;
+            println!("> {text}\n{}\n", w.sent(OWNER, mark).join("\n---\n"));
+        }
+    };
+    let alarms = || async {
+        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM reminders WHERE alarm")
+            .fetch_one(&w.app.db)
+            .await
+            .unwrap();
+        n
+    };
+
+    say("Remind me tomorrow at 3pm to water the plants.").await;
+    assert_eq!(alarms().await, 0, "a reminder is not an alarm");
+    say("Wake me up tomorrow at 6:40.").await;
+    assert_eq!(alarms().await, 1);
+    say("I have a flight on Tuesday at 15:00, ring me loudly two hours before.").await;
+    assert_eq!(alarms().await, 2);
+}

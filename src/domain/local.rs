@@ -243,6 +243,7 @@ async fn schedule_follow_up(ctx: Ctx<'_>, id: i64, what: &str, date: &str) -> Re
             offset_min: 0,
             fire_at: ts,
             persistent: false,
+            alarm: false,
         },
     )
     .await

@@ -16,6 +16,8 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL to the public https URL}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?set GOOGLE_CLIENT_SECRET}
+      # Optional: loud phone alarms through Pushover.
+      PUSHOVER_TOKEN: ${PUSHOVER_TOKEN:-}
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-UTC}
       WHISPER_MODEL: ${WHISPER_MODEL:-small}
       RUST_LOG: ${RUST_LOG:-info}

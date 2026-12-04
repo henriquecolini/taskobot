@@ -24,6 +24,7 @@ bot's own SQLite database and can be exported with `/export`.
   comes.
 - **Reminders** with lead times that depend on the kind of event, follow-ups for tasks, and persistent ones
   when you say "don't let me forget".
+- **Loud phone alarms** when you ask for one ("wake me at 6:40"), through [Pushover](https://pushover.net).
 - **A morning briefing**, a Sunday review, and alerts when something changed in your calendar moves or clashes
   with a plan.
 - **Waiting-for tracking, routines, tentative plans, after-event check-ins.**
@@ -42,6 +43,7 @@ None of these use AI, so they work even when Claude is unavailable.
 | `/mute 2h`, `/mute off` | Pause nudges |
 | `/settings` | Language, timezone, briefing and review times, quiet hours, model |
 | `/connect`, `/status` | Reconnect Google or Claude |
+| `/alarm` | Connect, test or turn off phone alarms |
 | `/export` | Download what only the bot holds, as Markdown |
 
 ## Running your own

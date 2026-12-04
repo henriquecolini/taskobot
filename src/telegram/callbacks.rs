@@ -190,6 +190,8 @@ async fn reminder_pressed(ctx: Ctx<'_>, id: &str, action: &str) -> Result<()> {
     let Some(reminder) = reminders::get(app, user.id, id).await? else {
         return render::say(app, user, Msg::Expired).await;
     };
+    // Any answer in the chat also stops the ringing.
+    reminders::silence(app, &reminder).await?;
     let lang = user.lang;
     let item = reminder.item_id.clone().unwrap_or_default();
     let container = reminder.container_id.clone().unwrap_or_default();
@@ -257,11 +259,11 @@ async fn reminder_pressed(ctx: Ctx<'_>, id: &str, action: &str) -> Result<()> {
             note(ctx, &text).await?;
             render::send(app, user.chat_id, &text, vec![]).await
         }
-        (_, "1h" | "tom" | "later") => {
-            let until = if action == "1h" {
-                ctx.now() + 3600
-            } else {
-                tomorrow_morning(ctx)
+        (_, "10m" | "1h" | "tom" | "later") => {
+            let until = match action {
+                "10m" => ctx.now() + 600,
+                "1h" => ctx.now() + 3600,
+                _ => tomorrow_morning(ctx),
             };
             reminders::snooze(app, &reminder, until).await?;
             let z = timeutil::local(until, &ctx.tz());

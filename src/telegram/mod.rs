@@ -18,7 +18,10 @@ use teloxide::{
 
 use crate::{
     App,
-    domain::users::{self, User, step},
+    domain::{
+        alarms,
+        users::{self, User, step},
+    },
     google::GoogleError,
     i18n::{Lang, Msg, t, tf},
 };
@@ -80,6 +83,11 @@ async fn route(app: &Arc<App>, user: &User, msg: &Message, first_contact: bool) 
     // Secrets are intercepted first so they are never stored in history or shown to a model.
     if let Some(secret) = onboarding::find_secret(written) {
         return onboarding::receive_secret(app, user, &secret, msg.id).await;
+    }
+    if alarms::available(app)
+        && let Some(key) = alarms::find_key(written)
+    {
+        return onboarding::receive_alarm_key(app, user, key, msg.id).await;
     }
     if first_contact {
         return onboarding::ask_language(app, user).await;

@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use jiff::civil::Time;
 use serde::Serialize;
 
-use super::{Ctx, Done, journal, meta};
+use super::{Ctx, Done, alarms, journal, meta};
 use crate::{
     App,
     google::calendar::{Event, When},
@@ -33,6 +33,10 @@ pub struct Reminder {
     pub attempts: i64,
     #[serde(skip)]
     pub status: String,
+    /// Rings the phone when first delivered.
+    pub alarm: bool,
+    #[serde(skip)]
+    pub receipt: Option<String>,
 }
 
 pub mod kind {
@@ -54,6 +58,7 @@ pub struct Subject<'a> {
     pub offset_min: i64,
     pub fire_at: i64,
     pub persistent: bool,
+    pub alarm: bool,
 }
 
 /// Inserts the reminder, or moves it when its subject moved. A past time is never scheduled, and
@@ -73,8 +78,8 @@ pub async fn upsert(app: &App, user_id: i64, s: Subject<'_>) -> Result<()> {
         None if future => {
             sqlx::query(
                 "INSERT OR IGNORE INTO reminders
-                 (user_id, kind, container_id, item_id, title, subject_ts, offset_min, fire_at, persistent)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (user_id, kind, container_id, item_id, title, subject_ts, offset_min, fire_at, persistent, alarm)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(user_id)
             .bind(s.kind)
@@ -85,28 +90,31 @@ pub async fn upsert(app: &App, user_id: i64, s: Subject<'_>) -> Result<()> {
             .bind(s.offset_min)
             .bind(s.fire_at)
             .bind(s.persistent)
+            .bind(s.alarm)
             .execute(&app.db)
             .await?;
         }
         Some((id, old)) if old != Some(s.subject_ts) => {
             sqlx::query(
                 "UPDATE reminders SET title = ?, container_id = ?, subject_ts = ?, fire_at = ?, persistent = ?,
-                 attempts = 0, status = ? WHERE id = ?",
+                 alarm = ?, receipt = NULL, attempts = 0, status = ? WHERE id = ?",
             )
             .bind(s.title)
             .bind(s.container)
             .bind(s.subject_ts)
             .bind(s.fire_at)
             .bind(s.persistent)
+            .bind(s.alarm)
             .bind(if future { "pending" } else { "cancelled" })
             .bind(id)
             .execute(&app.db)
             .await?;
         }
         Some((id, _)) => {
-            sqlx::query("UPDATE reminders SET title = ?, container_id = ? WHERE id = ?")
+            sqlx::query("UPDATE reminders SET title = ?, container_id = ?, alarm = ? WHERE id = ?")
                 .bind(s.title)
                 .bind(s.container)
+                .bind(s.alarm)
                 .bind(id)
                 .execute(&app.db)
                 .await?;
@@ -152,9 +160,19 @@ pub async fn for_event(ctx: Ctx<'_>, event: &Event) -> Result<()> {
         offset_min,
         fire_at,
         persistent: settings.persistent,
+        alarm: false,
     };
-    for offset in settings.offsets() {
-        upsert(ctx.app, user, common(kind::EVENT, offset, base - offset * 60)).await?;
+    let ringing = settings.alarms();
+    let mut offsets = settings.offsets();
+    offsets.extend(ringing.iter().copied());
+    offsets.sort_unstable();
+    offsets.dedup();
+    for offset in offsets {
+        let reminder = Subject {
+            alarm: ringing.contains(&offset),
+            ..common(kind::EVENT, offset, base - offset * 60)
+        };
+        upsert(ctx.app, user, reminder).await?;
     }
     if event.tentative {
         // Ask two days ahead; failing that, soon, as long as there is still time to matter.
@@ -180,23 +198,28 @@ pub async fn for_event(ctx: Ctx<'_>, event: &Event) -> Result<()> {
     Ok(())
 }
 
-pub async fn add_custom(ctx: Ctx<'_>, title: &str, at: &str, persistent: bool) -> Result<Done> {
+pub async fn add_custom(ctx: Ctx<'_>, title: &str, at: &str, persistent: bool, alarm: bool) -> Result<Done> {
+    if alarm {
+        alarms::require(ctx).await?;
+    }
     let fire_at = timeutil::parse_when(at, &ctx.tz())?;
     if fire_at <= ctx.now() {
         bail!("that time is in the past");
     }
     let result = sqlx::query(
-        "INSERT INTO reminders (user_id, kind, title, fire_at, persistent) VALUES (?, 'custom', ?, ?, ?)",
+        "INSERT INTO reminders (user_id, kind, title, fire_at, persistent, alarm)
+         VALUES (?, 'custom', ?, ?, ?, ?)",
     )
     .bind(ctx.user.id)
     .bind(title)
     .bind(fire_at)
     .bind(persistent)
+    .bind(alarm)
     .execute(&ctx.app.db)
     .await?;
     let summary = tf(
         ctx.lang(),
-        Msg::ReminderAdded,
+        if alarm { Msg::AlarmAdded } else { Msg::ReminderAdded },
         &[("title", title), ("when", &describe(ctx, fire_at))],
     );
     journal::record_row(ctx, &summary, "reminders", result.last_insert_rowid(), None).await?;
@@ -247,9 +270,23 @@ pub async fn cancel(ctx: Ctx<'_>, id: i64) -> Result<Done> {
     };
     let before = journal::snapshot(ctx, "reminders", id).await?;
     set_status(ctx.app, ctx.user.id, id, "cancelled").await?;
+    silence(ctx.app, &reminder).await?;
     let summary = tf(ctx.lang(), Msg::ReminderCancelled, &[("title", &reminder.title)]);
     journal::record_row(ctx, &summary, "reminders", id, before).await?;
     Ok(Done::new(summary))
+}
+
+/// Stops the reminder's alarm if it is ringing.
+pub async fn silence(app: &App, reminder: &Reminder) -> Result<()> {
+    let Some(receipt) = &reminder.receipt else {
+        return Ok(());
+    };
+    alarms::silence(app, receipt).await;
+    sqlx::query("UPDATE reminders SET receipt = NULL WHERE id = ?")
+        .bind(reminder.id)
+        .execute(&app.db)
+        .await?;
+    Ok(())
 }
 
 /// Snoozing keeps task reminders attached to their task; anything else becomes a one-off.
@@ -258,19 +295,23 @@ pub async fn snooze(app: &App, reminder: &Reminder, until: i64) -> Result<()> {
         reminder.kind.as_str(),
         kind::TASK | kind::CUSTOM | kind::WAITING | kind::TENTATIVE
     ) {
-        sqlx::query("UPDATE reminders SET fire_at = ?, status = 'pending', attempts = 0 WHERE id = ?")
-            .bind(until)
-            .bind(reminder.id)
-            .execute(&app.db)
-            .await?;
+        sqlx::query(
+            "UPDATE reminders SET fire_at = ?, status = 'pending', attempts = 0, receipt = NULL WHERE id = ?",
+        )
+        .bind(until)
+        .bind(reminder.id)
+        .execute(&app.db)
+        .await?;
     } else {
         sqlx::query(
-            "INSERT INTO reminders (user_id, kind, title, fire_at, persistent) VALUES (?, 'custom', ?, ?, ?)",
+            "INSERT INTO reminders (user_id, kind, title, fire_at, persistent, alarm)
+             VALUES (?, 'custom', ?, ?, ?, ?)",
         )
         .bind(reminder.user_id)
         .bind(&reminder.title)
         .bind(until)
         .bind(reminder.persistent)
+        .bind(reminder.alarm)
         .execute(&app.db)
         .await?;
     }

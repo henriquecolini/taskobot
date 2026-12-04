@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Ctx, Done, calendars, journal, journal::Undo, meta, pending, reminders};
+use super::{Ctx, Done, alarms, calendars, journal, journal::Undo, meta, pending, reminders};
 use crate::{
     google::calendar::{Event, When},
     i18n::{self, Msg, tf},
@@ -43,6 +43,9 @@ pub struct NewEvent {
     /// The user said not to let them forget
     #[serde(default)]
     pub persistent: bool,
+    /// Lead times at which to ring the phone loudly, such as ["2h"], or ["0m"] for the start. Only
+    /// when the user asks for an alarm or a preference of theirs says so.
+    pub alarm: Option<Vec<String>>,
     /// Ask afterwards how it went. Default: only for appointments.
     pub check_in: Option<bool>,
 }
@@ -63,6 +66,8 @@ pub struct EventChanges {
     pub move_to: Option<String>,
     /// Replace the reminder lead times
     pub remind: Option<Vec<String>>,
+    /// Replace the lead times at which the phone rings loudly; [] for no alarm
+    pub alarm: Option<Vec<String>>,
 }
 
 pub fn default_offsets(kind: Option<&str>, all_day: bool) -> Vec<i64> {
@@ -191,6 +196,10 @@ pub async fn create(ctx: Ctx<'_>, new: NewEvent) -> Result<Done> {
         Some(list) => offsets_from(list)?,
         None => default_offsets(new.kind.as_deref(), all_day),
     };
+    let ringing = offsets_from(new.alarm.as_deref().unwrap_or_default())?;
+    if !ringing.is_empty() {
+        alarms::require(ctx).await?;
+    }
     let mut body = json!({
         "summary": titled(new.title.trim(), new.tentative),
         "location": new.location,
@@ -213,6 +222,7 @@ pub async fn create(ctx: Ctx<'_>, new: NewEvent) -> Result<Done> {
             container_id: target.calendar_id.clone(),
             item_id: event.id.clone(),
             offsets: serde_json::to_string(&offsets)?,
+            alarms: serde_json::to_string(&ringing)?,
             persistent: new.persistent,
             checkin: ctx.user.settings.checkins
                 && new.check_in.unwrap_or(new.kind.as_deref() == Some("appointment"))
@@ -247,15 +257,32 @@ pub async fn create(ctx: Ctx<'_>, new: NewEvent) -> Result<Done> {
     } else {
         overlapping(ctx, start.ts(&tz), end.ts(&tz), &event.id).await?
     };
-    Ok(Done::new(summary).with(json!({
+    let mut data = json!({
         "calendar_id": target.calendar_id,
         "event_id": event.id,
         "calendar": target.name,
         "overlaps": conflicts,
-    })))
+    });
+    note_missed(ctx, &mut data, start, &ringing);
+    Ok(Done::new(summary).with(data))
+}
+
+/// Says so when an alarm was asked for at a time that is already over.
+fn note_missed(ctx: Ctx<'_>, data: &mut Value, start: When, ringing: &[i64]) {
+    let base = match start {
+        When::At(ts) => ts,
+        When::Day(d) => timeutil::to_ts(d, Time::constant(9, 0, 0, 0), &ctx.tz()),
+    };
+    if ringing.iter().any(|offset| base - offset * 60 <= ctx.now()) {
+        data["alarm_warning"] = json!("an alarm time has already passed and will not ring");
+    }
 }
 
 pub async fn update(ctx: Ctx<'_>, changes: EventChanges) -> Result<Done> {
+    // Before anything is changed or proposed.
+    if changes.alarm.as_ref().is_some_and(|a| !a.is_empty()) {
+        alarms::require(ctx).await?;
+    }
     calendars::require(ctx.app, ctx.user, &changes.calendar_id, true).await?;
     let current = ctx.google().event(&changes.calendar_id, &changes.event_id).await?;
     let only_reminders = changes.title.is_none()
@@ -392,14 +419,23 @@ pub async fn apply_update(ctx: Ctx<'_>, changes: EventChanges) -> Result<Done> {
         }
     }
 
-    if let Some(list) = &changes.remind {
-        let offsets = offsets_from(list)?;
-        let mut m = meta::get(ctx.app, ctx.user.id, meta::EVENT, &event.id)
-            .await?
-            .unwrap_or_default();
+    if changes.remind.is_some() || changes.alarm.is_some() {
+        // An occurrence without settings of its own starts from its series'.
+        let mut m = meta::get(ctx.app, ctx.user.id, meta::EVENT, &event.id).await?;
+        if m.is_none()
+            && let Some(series) = &event.series
+        {
+            m = meta::get(ctx.app, ctx.user.id, meta::EVENT, series).await?;
+        }
+        let mut m = m.unwrap_or_default();
         m.container_id = calendar.clone();
         m.item_id = event.id.clone();
-        m.offsets = serde_json::to_string(&offsets)?;
+        if let Some(list) = &changes.remind {
+            m.offsets = serde_json::to_string(&offsets_from(list)?)?;
+        }
+        if let Some(list) = &changes.alarm {
+            m.alarms = serde_json::to_string(&offsets_from(list)?)?;
+        }
         meta::put(ctx.app, ctx.user.id, meta::EVENT, &m).await?;
         sqlx::query("DELETE FROM reminders WHERE user_id = ? AND item_id = ? AND kind = 'event'")
             .bind(ctx.user.id)
@@ -409,7 +445,11 @@ pub async fn apply_update(ctx: Ctx<'_>, changes: EventChanges) -> Result<Done> {
     }
     sync::absorb(ctx, &calendar, &event.id).await?;
 
-    Ok(Done::new(summary(ctx, &event)).with(json!({ "calendar_id": calendar, "event_id": event.id })))
+    let mut data = json!({ "calendar_id": calendar, "event_id": event.id });
+    if let Some(list) = &changes.alarm {
+        note_missed(ctx, &mut data, event.start, &offsets_from(list)?);
+    }
+    Ok(Done::new(summary(ctx, &event)).with(data))
 }
 
 /// Deleting always waits for the user's button.

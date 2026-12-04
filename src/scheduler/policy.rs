@@ -62,6 +62,7 @@ pub struct Item<'a> {
     /// Event start or task due time.
     pub subject_ts: Option<i64>,
     pub fire_at: i64,
+    pub alarm: bool,
 }
 
 pub fn delivery(item: &Item, now: i64, s: &Settings, tz: &TimeZone) -> Delivery {
@@ -73,6 +74,10 @@ pub fn delivery(item: &Item, now: i64, s: &Settings, tz: &TimeZone) -> Delivery 
     };
     if stale {
         return Delivery::Drop;
+    }
+    // An alarm was asked for at that very time: neither mute nor quiet hours hold it back.
+    if item.alarm && item.attempts == 0 {
+        return Delivery::Send;
     }
     let nudge = is_nudge(item.kind, item.attempts);
     if nudge && s.muted_until > now {
@@ -130,7 +135,24 @@ mod tests {
             attempts,
             subject_ts,
             fire_at,
+            alarm: false,
         }
+    }
+
+    #[test]
+    fn alarms_ignore_quiet_hours_and_mute_until_first_delivered() {
+        let night = at("2026-12-05T03:00");
+        let s = Settings {
+            muted_until: night + 3600,
+            ..Settings::default()
+        };
+        let alarm = Item {
+            alarm: true,
+            ..item(kind::CUSTOM, 0, None, night)
+        };
+        assert_eq!(delivery(&alarm, night, &s, &tz()), Delivery::Send);
+        let again = Item { attempts: 1, ..alarm };
+        assert!(matches!(delivery(&again, night, &s, &tz()), Delivery::Defer(_)));
     }
 
     #[test]

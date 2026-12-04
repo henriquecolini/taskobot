@@ -100,6 +100,7 @@ pub async fn refresh_reminder(ctx: Ctx<'_>, task: &Task) -> Result<()> {
             offset_min: 0,
             fire_at,
             persistent: m.persistent,
+            alarm: false,
         },
     )
     .await?;

@@ -81,7 +81,7 @@ messages! {
     Ready => "All set. Timezone: {timezone}. Morning briefing at {briefing}, weekly review on Sunday evening.\n\nJust talk to me, e.g. “Bob invited me over on Friday”. See /help and /settings.", "Tudo pronto. Fuso horário: {timezone}. Resumo da manhã às {briefing}, revisão semanal no domingo à noite.\n\nÉ só falar comigo, por exemplo: “O Bob me chamou para ir lá na sexta”. Veja /help e /settings.";
     FinishSetup => "Let's finish setting up first.", "Vamos terminar a configuração primeiro.";
 
-    Help => "Talk to me normally, send voice notes, forward messages, photos or files.\n\n/today – today\n/week – next 7 days\n/tasks – open tasks\n/someday – things without a date\n/waiting – what you're waiting for\n/notes [search] – notes\n/lists – lists\n/undo – undo my last change\n/mute 2h – pause nudges (/mute off)\n/settings – preferences\n/connect – reconnect Google or Claude\n/status – connection status\n/export – download notes and lists", "Fale comigo normalmente, mande áudios, encaminhe mensagens, fotos ou arquivos.\n\n/today – hoje\n/week – próximos 7 dias\n/tasks – tarefas abertas\n/someday – coisas sem data\n/waiting – o que você está esperando\n/notes [busca] – notas\n/lists – listas\n/undo – desfazer minha última mudança\n/mute 2h – pausar avisos (/mute off)\n/settings – preferências\n/connect – reconectar Google ou Claude\n/status – situação das conexões\n/export – baixar notas e listas";
+    Help => "Talk to me normally, send voice notes, forward messages, photos or files.\n\n/today – today\n/week – next 7 days\n/tasks – open tasks\n/someday – things without a date\n/waiting – what you're waiting for\n/notes [search] – notes\n/lists – lists\n/undo – undo my last change\n/mute 2h – pause nudges (/mute off)\n/settings – preferences\n/connect – reconnect Google or Claude\n/alarm – loud alarms on your phone\n/status – connection status\n/export – download notes and lists", "Fale comigo normalmente, mande áudios, encaminhe mensagens, fotos ou arquivos.\n\n/today – hoje\n/week – próximos 7 dias\n/tasks – tarefas abertas\n/someday – coisas sem data\n/waiting – o que você está esperando\n/notes [busca] – notas\n/lists – listas\n/undo – desfazer minha última mudança\n/mute 2h – pausar avisos (/mute off)\n/settings – preferências\n/connect – reconectar Google ou Claude\n/alarm – alarmes altos no celular\n/status – situação das conexões\n/export – baixar notas e listas";
     CmdToday => "Today", "Hoje";
     CmdWeek => "Next 7 days", "Próximos 7 dias";
     CmdTasks => "Open tasks", "Tarefas abertas";
@@ -95,6 +95,16 @@ messages! {
     CmdConnect => "Reconnect accounts", "Reconectar contas";
     CmdStatus => "Connection status", "Situação das conexões";
     CmdExport => "Download notes and lists", "Baixar notas e listas";
+    CmdAlarm => "Loud alarms on your phone", "Alarmes altos no celular";
+    AlarmUnavailable => "Phone alarms aren't set up on this server. Whoever runs it needs to add PUSHOVER_TOKEN (see docs/setup.md).", "Os alarmes no celular não estão configurados neste servidor. Quem o administra precisa definir PUSHOVER_TOKEN (veja docs/setup.md).";
+    AlarmSetup => "To ring your phone I use the Pushover app:\n1. Install Pushover (pushover.net) and sign in.\n2. Copy your User Key, shown on the app's settings screen or on pushover.net.\n3. Send it to me here. I'll delete the message.", "Para tocar o seu celular eu uso o app Pushover:\n1. Instale o Pushover (pushover.net) e entre na sua conta.\n2. Copie sua User Key, mostrada nas configurações do app ou em pushover.net.\n3. Envie aqui. Eu apago a mensagem.";
+    AlarmConnected => "Alarms are connected. I'm ringing a test now: acknowledge it in Pushover to stop it.\n\nIf it was quiet, allow Pushover's emergency alerts to override silent mode and Do Not Disturb, in the app's settings and your phone's.", "Alarmes conectados. Vou tocar um teste agora: confirme no Pushover para parar.\n\nSe não fez barulho, permita que os alertas de emergência do Pushover ignorem o modo silencioso e o Não Perturbe, nas configurações do app e do celular.";
+    AlarmReady => "Phone alarms are on. Ask me for one whenever you like, e.g. “wake me at 6:40”.\n/alarm test – ring now\n/alarm off – disconnect", "Os alarmes no celular estão ligados. Peça quando quiser, por exemplo “me acorde às 6h40”.\n/alarm test – tocar agora\n/alarm off – desconectar";
+    AlarmBadKey => "Pushover didn't accept that key. Copy your User Key (not an application token) and send it again.", "O Pushover não aceitou essa chave. Copie sua User Key (não um token de aplicativo) e envie de novo.";
+    AlarmOff => "Phone alarms are off. Reminders still arrive here.", "Alarmes no celular desligados. Os lembretes continuam chegando aqui.";
+    AlarmTest => "Test alarm. Acknowledge it to stop.", "Alarme de teste. Confirme para parar.";
+    AlarmFailed => "⚠️ I couldn't ring your phone: {error}", "⚠️ Não consegui tocar o seu celular: {error}";
+    AlarmAdded => "Alarm “{title}” — {when}", "Alarme “{title}” — {when}";
     CmdHelp => "What I can do", "O que eu faço";
 
     // Agenda and lists
@@ -177,6 +187,7 @@ messages! {
     ReminderCheckin => "How did “{title}” go? Reply if there's anything to follow up.", "Como foi “{title}”? Responda se tiver algo para dar seguimento.";
     ButtonDone => "✅ Done", "✅ Feito";
     ButtonSnooze1h => "1 h", "1 h";
+    ButtonSnooze10m => "10 min", "10 min";
     ButtonSnoozeTomorrow => "Tomorrow", "Amanhã";
     ButtonYes => "Yes", "Sim";
     ButtonNo => "No", "Não";

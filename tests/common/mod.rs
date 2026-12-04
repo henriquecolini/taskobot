@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod google;
+pub mod pushover;
 
 use std::{
     collections::HashMap,
@@ -85,6 +86,7 @@ pub struct World {
     pub app: Arc<App>,
     pub google: google::Shared,
     pub telegram: Chat,
+    pub pushover: pushover::Shared,
     pub dir: tempfile::TempDir,
     message_id: std::sync::atomic::AtomicI64,
 }
@@ -115,6 +117,8 @@ impl World {
         let google_url = serve(google::router(google.clone())).await;
         let telegram: Chat = Default::default();
         let telegram_url = serve(Router::new().fallback(bot_api).with_state(telegram.clone())).await;
+        let pushover: pushover::Shared = Default::default();
+        let pushover_url = serve(pushover::router(pushover.clone())).await;
         let mcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = Config {
@@ -133,6 +137,8 @@ impl World {
             whisper_bin: "false".into(),
             whisper_model: "none".into(),
             ffmpeg_bin: "false".into(),
+            pushover_token: Some("PUSHOVERSECRET".into()),
+            pushover_url,
             google_api_base: google_url.clone(),
             google_tasks_base: google_url.clone(),
             google_auth_url: "https://accounts.google.com/o/oauth2/v2/auth".into(),
@@ -149,6 +155,7 @@ impl World {
             app,
             google,
             telegram,
+            pushover,
             dir,
             message_id: 100.into(),
         }

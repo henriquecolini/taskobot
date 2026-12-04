@@ -2,6 +2,7 @@
 //! all go through here, so user scoping, undo and confirmations cannot be skipped.
 
 pub mod agenda;
+pub mod alarms;
 pub mod attachments;
 pub mod calendars;
 pub mod credentials;

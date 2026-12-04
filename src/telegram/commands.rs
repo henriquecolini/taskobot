@@ -13,7 +13,7 @@ use super::{
 use crate::{
     App,
     domain::{
-        Ctx, agenda, credentials, journal, local, new_turn_id, tasks,
+        Ctx, agenda, alarms, credentials, journal, local, new_turn_id, tasks,
         users::{self, User, step},
     },
     i18n::{Lang, Msg, t, tf},
@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// `(command, description)` as registered with Telegram.
-pub const MENU: [(&str, Msg); 14] = [
+pub const MENU: [(&str, Msg); 15] = [
     ("today", Msg::CmdToday),
     ("week", Msg::CmdWeek),
     ("tasks", Msg::CmdTasks),
@@ -31,6 +31,7 @@ pub const MENU: [(&str, Msg); 14] = [
     ("lists", Msg::CmdLists),
     ("undo", Msg::CmdUndo),
     ("mute", Msg::CmdMute),
+    ("alarm", Msg::CmdAlarm),
     ("settings", Msg::CmdSettings),
     ("connect", Msg::CmdConnect),
     ("status", Msg::CmdStatus),
@@ -65,6 +66,9 @@ pub async fn handle(app: &App, user: &User, command: &str, args: &str) -> Result
     if !user.ready() {
         render::say(app, user, Msg::FinishSetup).await?;
         return onboarding::prompt(app, user).await;
+    }
+    if command == "alarm" {
+        return alarm(app, user, args).await;
     }
     let turn = new_turn_id();
     let ctx = Ctx { app, user, turn: &turn };
@@ -133,6 +137,23 @@ async fn mute(app: &App, user: &User, args: &str) -> Result<String> {
         timeutil::hhmm(until.time())
     );
     Ok(tf(user.lang, Msg::Muted, &[("when", &when)]))
+}
+
+async fn alarm(app: &App, user: &User, args: &str) -> Result<()> {
+    if !alarms::available(app) {
+        return render::say(app, user, Msg::AlarmUnavailable).await;
+    }
+    if !alarms::connected(app, user.id).await? {
+        return render::say(app, user, Msg::AlarmSetup).await;
+    }
+    match args {
+        "test" => onboarding::ring_test(app, user).await,
+        "off" => {
+            alarms::disconnect(app, user.id).await?;
+            render::say(app, user, Msg::AlarmOff).await
+        }
+        _ => render::say(app, user, Msg::AlarmReady).await,
+    }
 }
 
 async fn status(app: &App, user: &User) -> Result<()> {

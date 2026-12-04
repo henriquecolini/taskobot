@@ -21,7 +21,10 @@ pub struct Config {
     pub whisper_bin: String,
     pub whisper_model: String,
     pub ffmpeg_bin: String,
+    /// The Pushover application token. Without it there are no phone alarms.
+    pub pushover_token: Option<String>,
     /// Overridden in tests.
+    pub pushover_url: String,
     pub google_api_base: String,
     pub google_tasks_base: String,
     pub google_auth_url: String,
@@ -71,6 +74,8 @@ impl Config {
             whisper_bin: var("WHISPER_BIN").unwrap_or_else(|| "whisper-cli".into()),
             whisper_model: var("WHISPER_MODEL").unwrap_or_else(|| "small".into()),
             ffmpeg_bin: var("FFMPEG_BIN").unwrap_or_else(|| "ffmpeg".into()),
+            pushover_token: var("PUSHOVER_TOKEN").map(|v| v.trim().to_string()),
+            pushover_url: "https://api.pushover.net".into(),
             google_api_base: "https://www.googleapis.com".into(),
             google_tasks_base: "https://tasks.googleapis.com".into(),
             google_auth_url: "https://accounts.google.com/o/oauth2/v2/auth".into(),

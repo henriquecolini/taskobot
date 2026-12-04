@@ -10,7 +10,7 @@ use super::render::{self, Keyboard, button, escape};
 use crate::{
     App, agent,
     domain::{
-        Ctx, calendars, credentials, new_turn_id,
+        Ctx, alarms, calendars, credentials, new_turn_id,
         users::{self, User, step},
     },
     google::{Google, oauth},
@@ -258,6 +258,27 @@ pub fn find_secret(text: &str) -> Option<String> {
         .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
         .collect();
     (secret.len() > 12).then_some(secret)
+}
+
+/// Like any secret, the key leaves the chat first.
+pub async fn receive_alarm_key(app: &App, user: &User, key: &str, message: MessageId) -> Result<()> {
+    if app.bot.delete_message(ChatId(user.chat_id), message).await.is_err() {
+        render::say(app, user, Msg::DeleteFailed).await?;
+    }
+    if !alarms::connect(app, user.id, key).await? {
+        return render::say(app, user, Msg::AlarmBadKey).await;
+    }
+    render::say(app, user, Msg::AlarmConnected).await?;
+    ring_test(app, user).await
+}
+
+/// Rings the phone once so the user can hear what they will get.
+pub async fn ring_test(app: &App, user: &User) -> Result<()> {
+    if let Err(e) = alarms::ring(app, user.id, &t(user.lang, Msg::AlarmTest), alarms::TEST_EXPIRE).await {
+        let text = tf(user.lang, Msg::AlarmFailed, &[("error", &e.to_string())]);
+        render::send(app, user.chat_id, &text, vec![]).await?;
+    }
+    Ok(())
 }
 
 /// The message holding the secret is deleted before anything else happens.

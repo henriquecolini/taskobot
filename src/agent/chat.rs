@@ -7,7 +7,7 @@ use anyhow::Result;
 use super::{Failure, Request, Session};
 use crate::{
     App,
-    domain::{Ctx, calendars, local, users::User},
+    domain::{Ctx, alarms, calendars, local, users::User},
     timeutil,
 };
 
@@ -74,6 +74,14 @@ pub async fn preamble(ctx: Ctx<'_>, new_session: bool) -> Result<String> {
 ",
             names.join(", ")
         ));
+    }
+    if alarms::available(ctx.app) {
+        let state = if alarms::connected(ctx.app, ctx.user.id).await? {
+            "connected"
+        } else {
+            "not connected (the user can send /alarm)"
+        };
+        out.push_str(&format!("Phone alarms: {state}\n"));
     }
     let preferences = local::preferences(ctx).await?;
     if !preferences.is_empty() {

@@ -81,16 +81,16 @@ pub async fn preamble(ctx: Ctx<'_>, new_session: bool) -> Result<String> {
             out.push_str(&format!("{who}: {}\n", text.chars().take(400).collect::<String>()));
         }
     } else {
-        // Reminders and alerts the bot sent on its own since the user last wrote.
-        let own: Vec<_> = recent
+        // Button presses, reminders and alerts: the session has not seen any of them.
+        let since: Vec<_> = recent
             .iter()
             .rev()
             .take_while(|(role, _)| role != "user")
             .filter(|(r, _)| r == "bot")
             .collect();
-        if !own.is_empty() {
-            out.push_str("Messages you sent on your own since they last wrote:\n");
-            for (_, text) in own.iter().rev() {
+        if !since.is_empty() {
+            out.push_str("Since your last reply (already happened, outside this conversation):\n");
+            for (_, text) in since.iter().rev() {
                 out.push_str(&format!("- {text}\n"));
             }
         }

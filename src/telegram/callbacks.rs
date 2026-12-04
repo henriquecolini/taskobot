@@ -33,7 +33,8 @@ pub async fn undo(ctx: Ctx<'_>, turn: &str) -> Result<()> {
     if !report.undone.is_empty() {
         let changes: Vec<_> = report.undone.iter().map(|s| format!("• {s}")).collect();
         lines.push(tf(lang, Msg::Undone, &[("changes", &changes.join("\n"))]));
-        agent::chat::remember(ctx.app, ctx.user.id, "bot", &lines[0]).await?;
+        let note = format!("The user pressed Undo. {}", lines[0]);
+        agent::chat::remember(ctx.app, ctx.user.id, "bot", &note).await?;
     }
     for summary in &report.conflicts {
         lines.push(tf(lang, Msg::UndoConflict, &[("summary", summary)]));
@@ -51,6 +52,17 @@ async fn ask(app: &App, user: &User, text: &str) -> Result<()> {
         .reply_markup(ForceReply::new())
         .await?;
     Ok(())
+}
+
+/// Tells the next chat turn what a button did.
+async fn note(ctx: Ctx<'_>, what: &str) -> Result<()> {
+    agent::chat::remember(
+        ctx.app,
+        ctx.user.id,
+        "bot",
+        &format!("The user pressed a button: {what}"),
+    )
+    .await
 }
 
 pub async fn handle(app: &std::sync::Arc<App>, user: &User, data: &str, message: Option<MessageId>) -> Result<()> {
@@ -103,17 +115,18 @@ pub async fn handle(app: &std::sync::Arc<App>, user: &User, data: &str, message:
             clear(app, user, message).await;
             let Ok(id) = first.parse::<i64>() else { return Ok(()) };
             if kind == "no" {
-                let msg = if pending::cancel(ctx, id).await? {
-                    Msg::Cancelled
-                } else {
-                    Msg::Expired
-                };
-                return render::say(app, user, msg).await;
+                if !pending::cancel(ctx, id).await? {
+                    return render::say(app, user, Msg::Expired).await;
+                }
+                let note = "The user pressed Cancel: the change waiting for confirmation was not made.";
+                agent::chat::remember(app, user.id, "bot", note).await?;
+                return render::say(app, user, Msg::Cancelled).await;
             }
             // The confirmed change joins this press's turn, so it can be undone.
             match pending::confirm(ctx, id).await? {
                 Some(done) => {
-                    agent::chat::remember(app, user.id, "bot", &done.summary).await?;
+                    let note = format!("The user pressed Confirm, and it is done: {}", done.summary);
+                    agent::chat::remember(app, user.id, "bot", &note).await?;
                     let keyboard = vec![vec![render::button(t(lang, Msg::UndoButton), format!("undo:{turn}"))]];
                     render::send(app, user.chat_id, &done.summary, keyboard).await
                 }
@@ -201,6 +214,7 @@ async fn reminder_pressed(ctx: Ctx<'_>, id: &str, action: &str) -> Result<()> {
                 ..Default::default()
             };
             let done = events::update(ctx, changes).await?;
+            note(ctx, &done.summary).await?;
             if done.status == "needs_confirmation" {
                 return queue::show_pending(ctx).await;
             }
@@ -210,6 +224,7 @@ async fn reminder_pressed(ctx: Ctx<'_>, id: &str, action: &str) -> Result<()> {
             reminders::set_status(app, user.id, id, "done").await?;
             // Pressing "No" is the confirmation.
             let done = events::apply_delete(ctx, &container, &item).await?;
+            note(ctx, &done.summary).await?;
             let keyboard = vec![vec![render::button(
                 t(lang, Msg::UndoButton),
                 format!("undo:{}", ctx.turn),
@@ -220,6 +235,7 @@ async fn reminder_pressed(ctx: Ctx<'_>, id: &str, action: &str) -> Result<()> {
         (reminders::kind::TASK, "done") => {
             reminders::set_status(app, user.id, id, "done").await?;
             let done = tasks::complete(ctx, &container, &item).await?;
+            note(ctx, &done.summary).await?;
             let keyboard = vec![vec![render::button(
                 t(lang, Msg::UndoButton),
                 format!("undo:{}", ctx.turn),
@@ -229,6 +245,7 @@ async fn reminder_pressed(ctx: Ctx<'_>, id: &str, action: &str) -> Result<()> {
         (_, "done") => {
             reminders::set_status(app, user.id, id, "done").await?;
             let text = tf(lang, Msg::MarkedDone, &[("title", &reminder.title)]);
+            note(ctx, &text).await?;
             render::send(app, user.chat_id, &text, vec![]).await
         }
         (_, "1h" | "tom" | "later") => {

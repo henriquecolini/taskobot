@@ -30,4 +30,7 @@ url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4"] }
 
 [dev-dependencies]
+percent-encoding = "2.3.2"
 tempfile = "3.27.0"
+tower = { version = "0.5.3", features = ["util"] }
+url = "2.5.9"

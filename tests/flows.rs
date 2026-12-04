@@ -723,3 +723,16 @@ async fn changes_to_the_bots_own_data_can_be_undone() {
         assert_eq!(n, 0, "{table}");
     }
 }
+
+#[tokio::test]
+async fn the_pages_google_requires_are_public() {
+    use tower::ServiceExt;
+    let w = World::new().await;
+    for (path, expected) in [("/", "/privacy"), ("/privacy", "Limited Use")] {
+        let request = axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap();
+        let response = taskobot::http::router(w.app.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200, "{path}");
+        let body = axum::body::to_bytes(response.into_body(), 100_000).await.unwrap();
+        assert!(String::from_utf8_lossy(&body).contains(expected), "{path}");
+    }
+}

@@ -17,12 +17,21 @@ In the [Google Cloud console](https://console.cloud.google.com):
 
 1. Create a project.
 2. **APIs & Services → Library**: enable **Google Calendar API** and **Google Tasks API**.
-3. **Google Auth Platform → Branding**: give the app a name and your email. **Audience**: choose *External*.
-4. **Audience → Publish app**, so the status reads **In production**. In *Testing*, Google expires the sign-in
-   every 7 days.
+3. **Google Auth Platform → Branding**, with your own address in place of `bot.example.com`:
+   - App name (`taskobot` is fine) and your email as the support and developer contact.
+   - Home page: `https://bot.example.com/`
+   - Privacy policy: `https://bot.example.com/privacy`
+   - Authorized domains: `example.com` (the domain itself, without the subdomain).
+   - Leave the logo empty. Adding one makes Google ask for verification.
+
+   The bot serves both pages once it is deployed.
+4. **Audience**: choose *External*.
 5. **Clients → Create client → Web application**. Add this authorized redirect URI, with your own address:
    `https://bot.example.com/oauth/google/callback`
 6. Keep the client ID and secret: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+7. **Audience → Publish app**, so the status reads **In production**. In *Testing*, Google expires the sign-in
+   every 7 days. If Google objects to the pages, deploy first (section 4 below) and publish afterwards. You don't
+   need to submit the app for verification.
 
 The app stays unverified, which is fine for personal use: when you sign in, Google shows a warning. Choose
 *Advanced → Go to (your app)*.

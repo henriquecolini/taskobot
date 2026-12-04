@@ -1,4 +1,5 @@
-//! The public endpoints: Google's OAuth redirect and a health check.
+//! The public endpoints: Google's OAuth redirect, a health check, and the home page and privacy policy
+//! that Google requires before an OAuth app can be published.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -111,6 +112,8 @@ async fn health(State(app): State<Arc<App>>) -> StatusCode {
 
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
+        .route("/", get(|| async { Html(include_str!("pages/home.html")) }))
+        .route("/privacy", get(|| async { Html(include_str!("pages/privacy.html")) }))
         .route("/health", get(health))
         .route("/oauth/google/callback", get(callback))
         .with_state(app)

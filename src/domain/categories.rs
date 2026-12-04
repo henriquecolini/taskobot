@@ -90,6 +90,22 @@ pub async fn create(ctx: Ctx<'_>, name: &str) -> Result<Category> {
     })
 }
 
+/// Recreates categories whose calendar is gone: deleted in Google, or a different account signed in.
+pub async fn repair(ctx: Ctx<'_>) -> Result<()> {
+    let found = ctx.google().calendars().await?;
+    for category in all(ctx.app, ctx.user.id).await? {
+        if !found.iter().any(|c| c.id == category.calendar_id) {
+            sqlx::query("DELETE FROM categories WHERE user_id = ? AND name = ?")
+                .bind(ctx.user.id)
+                .bind(&category.name)
+                .execute(&ctx.app.db)
+                .await?;
+            create(ctx, &category.name).await?;
+        }
+    }
+    Ok(())
+}
+
 /// Refreshes the list of calendars, keeping the user's ticks. New users start with the primary one.
 pub async fn refresh_calendars(app: &App, user_id: i64, found: &[CalendarInfo]) -> Result<()> {
     let known = calendars(app, user_id).await?;
@@ -133,8 +149,14 @@ pub async fn readable(app: &App, user_id: i64) -> Result<Vec<Calendar>> {
         .collect())
 }
 
+/// The bot's own category calendars cannot be unticked.
 pub async fn toggle_calendar(app: &App, user_id: i64, index: usize) -> Result<()> {
-    if let Some(c) = calendars(app, user_id).await?.get(index) {
+    let own = all(app, user_id).await?;
+    let found = calendars(app, user_id).await?;
+    if let Some(c) = found
+        .get(index)
+        .filter(|c| !own.iter().any(|o| o.calendar_id == c.calendar_id))
+    {
         sqlx::query("UPDATE calendars SET selected = ?, synced = 0 WHERE user_id = ? AND calendar_id = ?")
             .bind(!c.selected)
             .bind(user_id)

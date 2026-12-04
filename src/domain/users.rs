@@ -177,6 +177,26 @@ pub async fn save_settings(app: &App, id: i64, settings: &Settings) -> Result<()
     Ok(())
 }
 
+/// The current value, in the form `set_setting` accepts.
+pub fn setting(user: &User, name: &str) -> Option<String> {
+    let s = &user.settings;
+    let time = |v: &str| if v.is_empty() { "off".to_string() } else { v.to_string() };
+    let flag = |on: bool| if on { "on" } else { "off" }.to_string();
+    Some(match name {
+        "language" => user.lang.code().into(),
+        "timezone" => user.timezone.clone(),
+        "briefing" => time(&s.briefing),
+        "review" => time(&s.review),
+        "quiet" if s.quiet_start.is_empty() => "off".into(),
+        "quiet" => format!("{}-{}", s.quiet_start, s.quiet_end),
+        "nudges" => flag(s.nudges),
+        "checkins" => flag(s.checkins),
+        "alerts" => flag(s.alerts),
+        "model" => s.model.clone(),
+        _ => return None,
+    })
+}
+
 /// Applies one `name value` setting, as typed in `/settings` or asked for in chat.
 pub async fn set_setting(app: &App, user: &User, name: &str, value: &str) -> Result<bool> {
     let value = value.trim();

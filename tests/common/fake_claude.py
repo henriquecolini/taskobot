@@ -22,6 +22,9 @@ if arg("--mcp-config") and plan_file.exists():
     plan = json.loads(plan_file.read_text())
 
 record = {"args": args, "env": dict(os.environ), "prompt": prompt, "cwd": os.getcwd(), "results": []}
+# Attachments are listed as "- ./turn/name" and only exist while the run lasts.
+record["files"] = {line[2:]: pathlib.Path(line[2:]).read_bytes().decode(errors="replace")
+                   for line in prompt.splitlines() if line.startswith("- ./")}
 
 
 def rpc(server, method, params, ident=1):

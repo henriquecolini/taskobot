@@ -5,12 +5,19 @@
 pub mod google;
 
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-use axum::{Json, Router, body::Bytes, extract::State, http::Uri};
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::State,
+    http::Uri,
+    response::{IntoResponse, Response},
+};
 use serde_json::{Value, json};
 use taskobot::{App, config::Config, domain::users, mcp, telegram};
 use teloxide::types::{CallbackQuery, Message};
@@ -31,12 +38,19 @@ pub fn ts(s: &str) -> i64 {
 pub struct Telegram {
     /// `(method, body)` of every call.
     pub calls: Vec<(String, Value)>,
+    /// Contents served for downloads, by file id.
+    pub files: HashMap<String, Vec<u8>>,
     next: i64,
 }
 
 type Chat = Arc<Mutex<Telegram>>;
 
-async fn bot_api(State(chat): State<Chat>, uri: Uri, body: Bytes) -> Json<Value> {
+async fn bot_api(State(chat): State<Chat>, uri: Uri, body: Bytes) -> Response {
+    // File downloads: the "file id" doubles as the content.
+    if let Some(name) = uri.path().strip_prefix("/file/").and_then(|p| p.split('/').next_back()) {
+        let content = chat.lock().unwrap().files.get(name).cloned().unwrap_or_default();
+        return content.into_response();
+    }
     let method = uri.path().rsplit('/').next().unwrap_or_default().to_string();
     let body: Value =
         serde_json::from_slice(&body).unwrap_or_else(|_| json!({ "raw": String::from_utf8_lossy(&body) }));
@@ -47,10 +61,17 @@ async fn bot_api(State(chat): State<Chat>, uri: Uri, body: Bytes) -> Json<Value>
     let name = method.to_lowercase();
     t.calls.push((name.clone(), body));
     let result = match name.as_str() {
+        "getfile" => {
+            let id = t.calls.last().unwrap().1["file_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            json!({ "file_id": id, "file_unique_id": id, "file_size": 1, "file_path": id })
+        }
         "sendmessage" | "editmessagereplymarkup" | "senddocument" => message,
         _ => Value::Bool(true),
     };
-    Json(json!({ "ok": true, "result": result }))
+    Json(json!({ "ok": true, "result": result })).into_response()
 }
 
 async fn serve(router: Router) -> String {
@@ -75,6 +96,10 @@ impl World {
     }
 
     pub async fn with_claude(claude_bin: String) -> World {
+        World::build(claude_bin, "false".into(), "false".into()).await
+    }
+
+    pub async fn build(claude_bin: String, ffmpeg_bin: String, whisper_bin: String) -> World {
         let google: google::Shared = Default::default();
         google
             .lock()
@@ -99,9 +124,9 @@ impl World {
             mcp_addr: mcp_listener.local_addr().unwrap(),
             default_timezone: "UTC".into(),
             claude_bin,
-            whisper_bin: "false".into(),
+            whisper_bin,
             whisper_model: "none".into(),
-            ffmpeg_bin: "false".into(),
+            ffmpeg_bin,
             google_api_base: google_url.clone(),
             google_tasks_base: google_url.clone(),
             google_auth_url: "https://accounts.google.com/o/oauth2/v2/auth".into(),
@@ -137,6 +162,11 @@ impl World {
         }
         let message: Message = serde_json::from_str(&raw.to_string()).expect("a valid message");
         telegram::on_message(self.app.clone(), message).await.unwrap();
+    }
+
+    /// Makes `id` downloadable.
+    pub fn upload(&self, id: &str, content: &[u8]) {
+        self.telegram.lock().unwrap().files.insert(id.into(), content.to_vec());
     }
 
     pub async fn say(&self, from: i64, text: &str) {

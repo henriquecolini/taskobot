@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 
-use super::{Ctx, reminders};
+use super::{Ctx, reminders, users};
 use crate::{google, google::Service};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,6 +49,11 @@ pub enum Undo {
     TaskDeleted {
         list: String,
         copy: Value,
+    },
+    Setting {
+        name: String,
+        before: String,
+        after: String,
     },
     /// A row in one of the bot's own tables.
     Row {
@@ -337,6 +342,15 @@ async fn apply(ctx: Ctx<'_>, op: Undo) -> Result<bool> {
             if let Some(task) = google::tasks::Task::parse(&list, &restored) {
                 super::tasks::refresh_reminder(ctx, &task).await?;
             }
+        }
+        Undo::Setting { name, before, after } => {
+            let Some(current) = users::by_id(ctx.app, user).await? else {
+                return Ok(false);
+            };
+            if users::setting(&current, &name) != Some(after) {
+                return Ok(false);
+            }
+            users::set_setting(ctx.app, &current, &name, &before).await?;
         }
         Undo::Row {
             table,

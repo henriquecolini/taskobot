@@ -24,7 +24,9 @@ pub struct AgendaEvent {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub location: String,
     pub tentative: bool,
-    pub recurring: bool,
+    /// For a recurring event: `event_id` is this occurrence, this is the whole series.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_id: Option<String>,
     pub has_guests: bool,
 }
 
@@ -79,7 +81,7 @@ pub async fn events_between(ctx: Ctx<'_>, from: i64, to: i64, search: Option<&st
                 end,
                 location: e.location,
                 tentative: e.tentative,
-                recurring: e.series.is_some(),
+                series_id: e.series,
                 has_guests: e.guests > 0,
             });
         }

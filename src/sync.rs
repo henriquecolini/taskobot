@@ -135,6 +135,8 @@ pub async fn calendars(ctx: Ctx<'_>) -> Result<Vec<String>> {
     };
     let mut alerts = Vec::new();
     let mut reported = HashSet::new();
+    // A recurring event that moved or disappeared is mentioned once, not once per occurrence.
+    let mut series_told: HashSet<&str> = HashSet::new();
 
     for e in &current {
         let start = e.start.ts(&tz);
@@ -143,6 +145,10 @@ pub async fn calendars(ctx: Ctx<'_>) -> Result<Vec<String>> {
         if listed.get(&e.calendar_id) != Some(&true) || !reported.insert(e.id.as_str()) {
             continue;
         }
+        if e.series.as_deref().is_some_and(|s| series_told.contains(s)) {
+            continue;
+        }
+        let told = alerts.len();
         let changed = match before.get(e.id.as_str()) {
             Some(old) if old.start_ts != start => {
                 if soon(start) || soon(old.start_ts) {
@@ -178,6 +184,9 @@ pub async fn calendars(ctx: Ctx<'_>) -> Result<Vec<String>> {
                 ));
             }
         }
+        if let Some(series) = e.series.as_deref().filter(|_| alerts.len() > told) {
+            series_told.insert(series);
+        }
     }
 
     for old in &cached {
@@ -185,7 +194,9 @@ pub async fn calendars(ctx: Ctx<'_>) -> Result<Vec<String>> {
             continue;
         }
         // Past events simply fall out of the window.
-        if old.end_ts > now && soon(old.start_ts) && listed[&old.calendar_id] {
+        // Occurrence ids are `{series}_{start}`.
+        let series = old.event_id.split('_').next().unwrap_or(&old.event_id);
+        if old.end_ts > now && soon(old.start_ts) && listed[&old.calendar_id] && series_told.insert(series) {
             alerts.push(tf(
                 lang,
                 Msg::AlertCancelled,

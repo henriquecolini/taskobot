@@ -600,3 +600,69 @@ async fn the_briefing_is_sent_once_a_day() {
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert_eq!(w.runs().len(), runs);
 }
+
+#[tokio::test]
+async fn settings_changed_by_chat_can_be_undone() {
+    let w = World::new().await;
+    w.onboard(OWNER, TOKEN).await;
+    let mark = w.mark();
+    w.chat(
+        OWNER,
+        "stop the alerts",
+        json!([["change_setting", { "name": "alerts", "value": "off" }]]),
+    )
+    .await;
+    assert!(!w.user(OWNER).await.settings.alerts);
+    w.press(OWNER, &w.button(OWNER, mark, "undo:")).await;
+    assert!(w.user(OWNER).await.settings.alerts);
+}
+
+#[tokio::test]
+async fn category_calendars_stay_ticked_and_are_recreated_if_lost() {
+    let w = World::new().await;
+    w.onboard(OWNER, TOKEN).await;
+    let user = w.user(OWNER).await;
+    let calendars = taskobot::domain::categories::calendars(&w.app, user.id).await.unwrap();
+    let index = calendars.iter().position(|c| c.summary == "Work").unwrap();
+    w.press(OWNER, &format!("cal:{index}")).await;
+    assert!(taskobot::domain::categories::calendars(&w.app, user.id).await.unwrap()[index].selected);
+
+    let lost = w.calendar("Work");
+    w.google.lock().unwrap().calendars.retain(|c| c.0 != lost);
+    let mark = w.mark();
+    w.press(OWNER, "conn:google").await;
+    assert_eq!(w.google_callback(mark).await, 200);
+    assert_ne!(w.calendar("Work"), lost);
+}
+
+#[tokio::test]
+async fn a_moved_series_is_reported_once() {
+    let w = World::new().await;
+    w.onboard(OWNER, TOKEN).await;
+    let occurrence = |day: u32, hour: u32| {
+        json!({ "id": format!("gym_{day}"), "recurringEventId": "gym", "summary": "Gym", "etag": "1", "status": "confirmed",
+            "start": { "dateTime": format!("2026-12-{day:02}T{hour:02}:00:00-03:00") },
+            "end": { "dateTime": format!("2026-12-{day:02}T{:02}:00:00-03:00", hour + 1) } })
+    };
+    w.google
+        .lock()
+        .unwrap()
+        .events
+        .insert("me@example.com".into(), vec![occurrence(7, 18), occurrence(14, 18)]);
+    scheduler::sync_all(&w.app).await.unwrap();
+    scheduler::tick(&w.app).await.unwrap();
+    w.google
+        .lock()
+        .unwrap()
+        .events
+        .insert("me@example.com".into(), vec![occurrence(7, 7), occurrence(14, 7)]);
+    let mark = w.mark();
+    scheduler::sync_all(&w.app).await.unwrap();
+    scheduler::tick(&w.app).await.unwrap();
+    let moved: Vec<_> = w
+        .sent(OWNER, mark)
+        .into_iter()
+        .filter(|t| t.contains("moved"))
+        .collect();
+    assert_eq!(moved.len(), 1, "{moved:?}");
+}

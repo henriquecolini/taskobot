@@ -96,6 +96,8 @@ pub async fn choose_language(app: &App, user: &User, code: &str) -> Result<()> {
 pub async fn google_connected(app: &App, user: &User) -> Result<()> {
     let google = Google { app, user };
     categories::refresh_calendars(app, user.id, &google.calendars().await?).await?;
+    let turn = new_turn_id();
+    categories::repair(Ctx { app, user, turn: &turn }).await?;
     let first_time = matches!(user.step.as_str(), step::LANGUAGE | step::GOOGLE);
     if first_time
         && let Ok(timezone) = google.timezone().await

@@ -8,7 +8,7 @@ use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-use crate::domain::{Ctx, agenda, categories, events, local, pending, reminders, tasks, users};
+use crate::domain::{Ctx, agenda, categories, events, journal, local, pending, reminders, tasks, users};
 use crate::{
     i18n::{Msg, t, tf},
     timeutil,
@@ -106,9 +106,12 @@ pub fn definitions() -> Vec<Tool> {
         ),
         tool::<events::EventChanges>(
             "update_event",
-            "Change, move or confirm an event. Get ids from get_agenda or search_events.",
+            "Change, move or confirm an event. Get ids from get_agenda or search_events. For a recurring event, event_id changes one occurrence and series_id (passed as event_id) the whole series.",
         ),
-        tool::<EventRef>("delete_event", "Ask the user to confirm deleting an event"),
+        tool::<EventRef>(
+            "delete_event",
+            "Ask the user to confirm deleting an event. For a recurring event, event_id removes one occurrence and series_id (passed as event_id) the whole series.",
+        ),
         tool::<Nothing>("list_tasks", "All open tasks"),
         tool::<tasks::NewTask>("create_task", "Add a task"),
         tool::<tasks::TaskChanges>("update_task", "Change a task or mark it done"),
@@ -236,10 +239,21 @@ pub async fn call(ctx: Ctx<'_>, name: &str, a: Value) -> Result<Value> {
         }
         "change_setting" => {
             let s: Setting = args(a)?;
-            if s.name == "model" || !users::set_setting(ctx.app, ctx.user, &s.name, &s.value).await? {
-                bail!("unknown setting or invalid value");
+            let before = users::setting(ctx.user, &s.name).filter(|_| s.name != "model");
+            let Some(before) = before else { bail!("unknown setting") };
+            if !users::set_setting(ctx.app, ctx.user, &s.name, &s.value).await? {
+                bail!("invalid value");
             }
-            Ok(json!({ "status": "done", "summary": t(ctx.lang(), Msg::SettingsChanged) }))
+            let user = users::by_id(ctx.app, ctx.user.id).await?.context("no such user")?;
+            let after = users::setting(&user, &s.name).context("unknown setting")?;
+            let summary = format!("{}: {} → {after}", t(ctx.lang(), Msg::SettingsChanged), s.name);
+            let undo = journal::Undo::Setting {
+                name: s.name,
+                before,
+                after,
+            };
+            journal::record(ctx, &summary, undo).await?;
+            Ok(json!({ "status": "done", "summary": summary }))
         }
         _ => bail!("unknown tool {name}"),
     }

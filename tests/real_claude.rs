@@ -100,3 +100,34 @@ async fn a_real_agent_uses_the_tools() {
     let names = std::fs::read_to_string(scripts.path().join("args.log")).unwrap();
     assert!(!names.contains("TELEGRAM") && !names.contains("APP_SECRET") && !names.contains("GOOGLE"));
 }
+
+#[tokio::test]
+#[ignore = "calls the real Claude CLI"]
+async fn a_real_agent_reads_a_photo() {
+    let scripts = tempfile::tempdir().unwrap();
+    let flyer = scripts.path().join("flyer.jpg");
+    let drawn = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-f", "lavfi", "-i", "color=white:s=900x240", "-frames:v", "1", "-vf"])
+        .arg("drawtext=text='Team picnic - Saturday 12 December 2026 - 12h30':fontcolor=black:fontsize=32:x=20:y=100")
+        .arg(&flyer)
+        .status()
+        .unwrap();
+    assert!(drawn.success());
+    let w = World::with_claude(wrapper(scripts.path())).await;
+    w.onboard(OWNER, TOKEN).await;
+    w.say(OWNER, "/settings model haiku").await;
+    w.upload("flyer", &std::fs::read(&flyer).unwrap());
+    let mark = w.mark();
+    w.message(
+        OWNER,
+        serde_json::json!({ "caption": "add this to my work calendar",
+            "photo": [{ "file_id": "flyer", "file_unique_id": "flyer", "width": 900, "height": 240, "file_size": 9000 }] }),
+    )
+    .await;
+    w.settle().await;
+    println!("{}", w.sent(OWNER, mark).join("\n"));
+    let work = w.calendar("Work");
+    let events = w.google.lock().unwrap().live_events(&work);
+    assert_eq!(events.len(), 1, "{:?}", w.google.lock().unwrap().all_live_events());
+    assert_eq!(events[0]["start"]["dateTime"], "2026-12-12T12:30:00-03:00");
+}

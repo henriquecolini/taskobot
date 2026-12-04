@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{Ctx, Done, categories, journal, journal::Undo, local, meta, pending, reminders};
+use super::{Ctx, Done, calendars, journal, journal::Undo, local, meta, pending, reminders};
 use crate::{
     google::tasks::{Task, due_json},
     i18n::{Msg, tf},
@@ -14,8 +14,8 @@ use crate::{
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct NewTask {
     pub title: String,
-    /// One of the user's categories
-    pub category: String,
+    /// Name of one of the user's calendars
+    pub calendar: String,
     /// YYYY-MM-DD
     pub due_date: Option<String>,
     /// HH:MM, only with due_date
@@ -46,7 +46,7 @@ pub struct TaskChanges {
 pub struct TaskView {
     #[serde(flatten)]
     pub task: Task,
-    /// Category, or the name of a list the bot didn't create.
+    /// Calendar, or the name of a list the bot didn't create.
     pub list: String,
     pub due_time: Option<String>,
     pub overdue: bool,
@@ -117,7 +117,7 @@ pub async fn create(ctx: Ctx<'_>, new: NewTask) -> Result<Done> {
     if new.title.trim().is_empty() {
         bail!("the task needs a title");
     }
-    let category = categories::find(ctx.app, ctx.user.id, &new.category).await?;
+    let target = calendars::find(ctx.app, ctx.user, &new.calendar).await?;
     let due = parse_due(new.due_date.as_deref())?;
     let due_time = new
         .due_time
@@ -126,13 +126,14 @@ pub async fn create(ctx: Ctx<'_>, new: NewTask) -> Result<Done> {
         .map(|t| timeutil::parse_time(t).map(timeutil::hhmm))
         .transpose()?;
     let body = json!({ "title": new.title.trim(), "notes": new.notes, "due": due_json(due) });
-    let task = ctx.google().insert_task(&category.tasklist_id, &body).await?;
+    let list = calendars::tasklist(ctx, &target).await?;
+    let task = ctx.google().insert_task(&list, &body).await?;
     meta::put(
         ctx.app,
         ctx.user.id,
         meta::TASK,
         &meta::Meta {
-            container_id: category.tasklist_id.clone(),
+            container_id: list.clone(),
             item_id: task.id.clone(),
             due_time,
             offsets: if new.remind.unwrap_or(true) {
@@ -153,7 +154,7 @@ pub async fn create(ctx: Ctx<'_>, new: NewTask) -> Result<Done> {
     };
     journal::record(ctx, &summary, undo).await?;
     refresh_reminder(ctx, &task).await?;
-    Ok(Done::new(summary).with(json!({ "list_id": task.list_id, "task_id": task.id, "category": category.name })))
+    Ok(Done::new(summary).with(json!({ "list_id": task.list_id, "task_id": task.id, "calendar": target.name })))
 }
 
 pub async fn update(ctx: Ctx<'_>, changes: TaskChanges) -> Result<Done> {
@@ -281,14 +282,14 @@ pub async fn apply_delete(ctx: Ctx<'_>, list_id: &str, task_id: &str) -> Result<
 /// Open tasks in every list, earliest due date first and undated last.
 pub async fn open(ctx: Ctx<'_>) -> Result<Vec<TaskView>> {
     let google = ctx.google();
-    let categories = categories::all(ctx.app, ctx.user.id).await?;
+    let calendars = calendars::all(ctx.app, ctx.user).await?;
     let metas = meta::all(ctx.app, ctx.user.id, meta::TASK).await?;
     let today = ctx.today();
     let mut out = Vec::new();
     for (list_id, title) in google.tasklists().await? {
-        let name = categories
+        let name = calendars
             .iter()
-            .find(|c| c.tasklist_id == list_id)
+            .find(|c| c.tasklist_id.as_ref() == Some(&list_id))
             .map_or(title, |c| c.name.clone());
         for task in google.tasks(&list_id, false).await? {
             if task.done || task.title.trim().is_empty() {

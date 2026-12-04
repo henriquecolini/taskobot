@@ -40,5 +40,5 @@ To run locally: copy `.env.example` to `.env`, fill it in, `set -a; . ./.env; se
 
 - Runtime SQL is not checked at compile time, so a new query needs a test that runs it.
 - `tests/sweep.rs` fails if a tool offered to Claude is never called by it.
-- Migrations: `0001_init.sql` was edited freely before the first deployment. Once a database exists, add new
-  files instead.
+- Migrations: add a new file; never edit one that may have run somewhere.
+- There are no "categories": a ticked, writable calendar is where things go (`src/domain/calendars.rs`).

@@ -40,10 +40,10 @@ async fn every_tool_runs_and_can_be_confirmed_and_undone() {
             OWNER,
             "a lot of things",
             json!([
-                ["create_event", { "title": "Standup", "category": "Work", "start": "2026-12-07T09:00", "repeat": null }],
+                ["create_event", { "title": "Standup", "calendar": "Work", "start": "2026-12-07T09:00", "repeat": null }],
                 ["search_events", { "query": "standup" }],
                 ["update_event", { "calendar_id": "$0.data.calendar_id", "event_id": "$0.data.event_id", "title": "Daily", "start": "2026-12-07T09:30", "location": "Room 1", "notes": "n" }],
-                ["create_task", { "title": "Taxes", "category": "Home", "due_date": "2026-12-08", "persistent": true }],
+                ["create_task", { "title": "Taxes", "calendar": "Home", "due_date": "2026-12-08", "persistent": true }],
                 ["update_task", { "list_id": "$3.data.list_id", "task_id": "$3.data.task_id", "title": "Taxes 2026", "due_date": "2026-12-09", "due_time": "10:00", "notes": "n" }],
                 ["list_tasks", {}],
                 ["add_reminder", { "title": "Stretch", "at": "2026-12-04T11:00" }],
@@ -54,7 +54,7 @@ async fn every_tool_runs_and_can_be_confirmed_and_undone() {
                 ["add_waiting", { "what": "invoice", "who": "Carl", "follow_up": "2026-12-08" }],
                 ["update_waiting", { "id": "$11.data.id", "resolved": false, "follow_up": "2026-12-09" }],
                 ["list_waiting", {}],
-                ["add_routine", { "title": "Water plants", "category": "Home", "mode": "fixed", "every": 1, "unit": "week", "first_due": "2026-12-06" }],
+                ["add_routine", { "title": "Water plants", "calendar": "Home", "mode": "fixed", "every": 1, "unit": "week", "first_due": "2026-12-06" }],
                 ["list_routines", {}],
                 ["save_note", { "title": "Car", "body": "plate ABC" }],
                 ["save_note", { "id": "$16.data.id", "title": "Car", "body": "plate XYZ" }],
@@ -69,7 +69,7 @@ async fn every_tool_runs_and_can_be_confirmed_and_undone() {
                 ["get_lists", { "list": "movies" }],
                 ["add_preference", { "text": "Mornings are for focus" }],
                 ["list_preferences", {}],
-                ["list_categories", {}],
+                ["list_calendars", {}],
                 ["change_setting", { "name": "briefing", "value": "07:15" }],
                 ["get_agenda", {}],
                 ["update_calendar", { "calendar_id": "$0.data.calendar_id", "name": "Job", "color": "#33B679", "description": "d" }],
@@ -112,14 +112,14 @@ async fn every_tool_runs_and_can_be_confirmed_and_undone() {
             OWNER,
             "again",
             json!([
-                ["create_task", { "title": "Old", "category": "Home" }],
+                ["create_task", { "title": "Old", "calendar": "Home" }],
                 ["save_note", { "title": "Old", "body": "x" }],
                 ["save_person", { "name": "Eve" }],
                 ["add_preference", { "text": "old" }],
-                ["add_routine", { "title": "Chore", "category": "Home", "mode": "after_done", "every": 2, "unit": "day", "first_due": "2026-12-06" }],
+                ["add_routine", { "title": "Chore", "calendar": "Home", "mode": "after_done", "every": 2, "unit": "day", "first_due": "2026-12-06" }],
                 ["add_reminder", { "title": "Old", "at": "2026-12-04T12:00", "persistent": true }],
                 ["list_reminders", {}],
-                ["create_event", { "title": "Gone", "category": "Work", "start": "2026-12-07T09:00" }],
+                ["create_event", { "title": "Gone", "calendar": "Work", "start": "2026-12-07T09:00" }],
             ]),
         )
         .await;
@@ -142,7 +142,7 @@ async fn every_tool_runs_and_can_be_confirmed_and_undone() {
             ["stop_routine", { "id": made[4]["data"]["id"] }],
             ["cancel_reminder", { "id": reminder }],
             ["delete_event", { "calendar_id": made[7]["data"]["calendar_id"], "event_id": made[7]["data"]["event_id"] }],
-            ["propose_category", { "name": "Garden" }],
+            ["propose_calendar", { "name": "Garden" }],
             ["delete_calendar", { "calendar_id": w.calendar("Health") }],
         ]),
     )
@@ -190,8 +190,8 @@ async fn scheduled_questions_and_their_buttons() {
             json!([
                 ["add_reminder", { "title": "Snooze me", "at": "2026-12-04T11:00" }],
                 ["add_waiting", { "what": "parcel", "follow_up": "2026-12-05" }],
-                ["create_event", { "title": "Maybe lunch", "category": "Personal", "start": "2026-12-08T12:00", "tentative": true }],
-                ["create_event", { "title": "Interview", "category": "Work", "start": "2026-12-04T11:00", "end": "2026-12-04T12:00", "kind": "appointment", "checkin": true }],
+                ["create_event", { "title": "Maybe lunch", "calendar": "Personal", "start": "2026-12-08T12:00", "tentative": true }],
+                ["create_event", { "title": "Interview", "calendar": "Work", "start": "2026-12-04T11:00", "end": "2026-12-04T12:00", "kind": "appointment", "checkin": true }],
                 ["add_someday", { "title": "Visit museum", "window_start": "2026-12-05", "window_end": "2026-12-20", "window_label": "mid December" }],
             ]),
         )

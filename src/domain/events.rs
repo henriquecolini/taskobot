@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Ctx, Done, categories, journal, journal::Undo, meta, pending, reminders};
+use super::{Ctx, Done, calendars, journal, journal::Undo, meta, pending, reminders};
 use crate::{
     google::calendar::{Event, When},
     i18n::{self, Msg, tf},
@@ -24,8 +24,8 @@ pub struct Repeat {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct NewEvent {
     pub title: String,
-    /// One of the user's categories
-    pub category: String,
+    /// Name of one of the user's calendars
+    pub calendar: String,
     /// YYYY-MM-DD for an all-day event, or YYYY-MM-DDTHH:MM local time
     pub start: String,
     /// Same format as start. For all-day events, the last day (inclusive). Default: 1 hour, or 1 day.
@@ -58,8 +58,9 @@ pub struct EventChanges {
     pub location: Option<String>,
     pub notes: Option<String>,
     pub tentative: Option<bool>,
-    /// Move to another category
-    pub category: Option<String>,
+    /// Name of another calendar to move the event to
+    #[serde(alias = "category")]
+    pub move_to: Option<String>,
     /// Replace the reminder lead times
     pub remind: Option<Vec<String>>,
 }
@@ -167,7 +168,7 @@ pub async fn overlapping(ctx: Ctx<'_>, start: i64, end: i64, except: &str) -> Re
     let google = ctx.google();
     let tz = ctx.tz();
     let mut found = Vec::new();
-    for calendar in categories::readable(ctx.app, ctx.user.id).await? {
+    for calendar in calendars::readable(ctx.app, ctx.user).await? {
         for e in google.events(&calendar.calendar_id, start, end, None).await? {
             let same = e.id == except || e.series.as_deref() == Some(except);
             if !same && matches!(e.start, When::At(_)) && e.start.ts(&tz) < end && e.end.ts(&tz) > start {
@@ -182,7 +183,7 @@ pub async fn create(ctx: Ctx<'_>, new: NewEvent) -> Result<Done> {
     if new.title.trim().is_empty() {
         bail!("the event needs a title");
     }
-    let category = categories::find(ctx.app, ctx.user.id, &new.category).await?;
+    let target = calendars::find(ctx.app, ctx.user, &new.calendar).await?;
     let (start, end) = span(ctx, &new.start, new.end.as_deref())?;
     let all_day = matches!(start, When::Day(_));
     let tz = ctx.tz();
@@ -202,14 +203,14 @@ pub async fn create(ctx: Ctx<'_>, new: NewEvent) -> Result<Done> {
     if let Some(repeat) = &new.repeat {
         body["recurrence"] = json!([rrule(repeat, all_day)?]);
     }
-    let event = ctx.google().insert_event(&category.calendar_id, &body).await?;
+    let event = ctx.google().insert_event(&target.calendar_id, &body).await?;
 
     meta::put(
         ctx.app,
         ctx.user.id,
         meta::EVENT,
         &meta::Meta {
-            container_id: category.calendar_id.clone(),
+            container_id: target.calendar_id.clone(),
             item_id: event.id.clone(),
             offsets: serde_json::to_string(&offsets)?,
             persistent: new.persistent,
@@ -233,13 +234,13 @@ pub async fn create(ctx: Ctx<'_>, new: NewEvent) -> Result<Done> {
         ctx,
         &summary,
         Undo::EventCreated {
-            calendar: category.calendar_id.clone(),
+            calendar: target.calendar_id.clone(),
             event: event.id.clone(),
             etag: event.etag.clone(),
         },
     )
     .await?;
-    sync::absorb(ctx, &category.calendar_id, &event.id).await?;
+    sync::absorb(ctx, &target.calendar_id, &event.id).await?;
 
     let conflicts = if all_day {
         Vec::new()
@@ -247,15 +248,15 @@ pub async fn create(ctx: Ctx<'_>, new: NewEvent) -> Result<Done> {
         overlapping(ctx, start.ts(&tz), end.ts(&tz), &event.id).await?
     };
     Ok(Done::new(summary).with(json!({
-        "calendar_id": category.calendar_id,
+        "calendar_id": target.calendar_id,
         "event_id": event.id,
-        "category": category.name,
+        "calendar": target.name,
         "overlaps": conflicts,
     })))
 }
 
 pub async fn update(ctx: Ctx<'_>, changes: EventChanges) -> Result<Done> {
-    categories::require(ctx.app, ctx.user.id, &changes.calendar_id, true).await?;
+    calendars::require(ctx.app, ctx.user, &changes.calendar_id, true).await?;
     let current = ctx.google().event(&changes.calendar_id, &changes.event_id).await?;
     let only_reminders = changes.title.is_none()
         && changes.start.is_none()
@@ -263,7 +264,7 @@ pub async fn update(ctx: Ctx<'_>, changes: EventChanges) -> Result<Done> {
         && changes.location.is_none()
         && changes.notes.is_none()
         && changes.tentative.is_none()
-        && changes.category.is_none();
+        && changes.move_to.is_none();
     // Guests would see the change, and undo cannot take that back.
     if current.guests > 0 && !only_reminders {
         let details = serde_json::to_value(&changes)?
@@ -299,7 +300,7 @@ fn restore_patch(ctx: Ctx<'_>, e: &Event) -> Value {
 }
 
 pub async fn apply_update(ctx: Ctx<'_>, changes: EventChanges) -> Result<Done> {
-    categories::require(ctx.app, ctx.user.id, &changes.calendar_id, true).await?;
+    calendars::require(ctx.app, ctx.user, &changes.calendar_id, true).await?;
     let google = ctx.google();
     let tz = ctx.tz();
     let mut calendar = changes.calendar_id.clone();
@@ -368,12 +369,12 @@ pub async fn apply_update(ctx: Ctx<'_>, changes: EventChanges) -> Result<Done> {
         journal::record(ctx, &summary(ctx, &event), undo).await?;
     }
 
-    if let Some(name) = &changes.category {
-        let category = categories::find(ctx.app, ctx.user.id, name).await?;
-        if category.calendar_id != calendar {
+    if let Some(name) = &changes.move_to {
+        let target = calendars::find(ctx.app, ctx.user, name).await?;
+        if target.calendar_id != calendar {
             let from = calendar.clone();
-            event = google.move_event(&from, &event.id, &category.calendar_id).await?;
-            calendar = category.calendar_id;
+            event = google.move_event(&from, &event.id, &target.calendar_id).await?;
+            calendar = target.calendar_id;
             sqlx::query("UPDATE item_meta SET container_id = ? WHERE user_id = ? AND item_id = ?")
                 .bind(&calendar)
                 .bind(ctx.user.id)
@@ -413,7 +414,7 @@ pub async fn apply_update(ctx: Ctx<'_>, changes: EventChanges) -> Result<Done> {
 
 /// Deleting always waits for the user's button.
 pub async fn delete(ctx: Ctx<'_>, calendar_id: &str, event_id: &str) -> Result<Done> {
-    categories::require(ctx.app, ctx.user.id, calendar_id, true).await?;
+    calendars::require(ctx.app, ctx.user, calendar_id, true).await?;
     let event = ctx.google().event(calendar_id, event_id).await?;
     let msg = if event.guests > 0 {
         Msg::ConfirmDeleteGuestEvent
@@ -436,7 +437,7 @@ pub async fn delete(ctx: Ctx<'_>, calendar_id: &str, event_id: &str) -> Result<D
 }
 
 pub async fn apply_delete(ctx: Ctx<'_>, calendar_id: &str, event_id: &str) -> Result<Done> {
-    categories::require(ctx.app, ctx.user.id, calendar_id, true).await?;
+    calendars::require(ctx.app, ctx.user, calendar_id, true).await?;
     let google = ctx.google();
     let event = google.event(calendar_id, event_id).await?;
     let mut copy = restore_patch(ctx, &event);

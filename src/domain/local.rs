@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
 
-use super::{Ctx, Done, attachments, categories, journal, journal::Undo, meta, pending, reminders, tasks};
+use super::{Ctx, Done, attachments, calendars, journal, journal::Undo, meta, pending, reminders, tasks};
 use crate::{
     i18n::{self, Msg, tf},
     timeutil,
@@ -73,7 +73,7 @@ pub struct Someday {
     pub user_id: i64,
     pub title: String,
     pub notes: String,
-    pub category: String,
+    pub calendar: String,
     pub window_start: String,
     pub window_end: String,
     pub window_label: String,
@@ -86,7 +86,7 @@ pub struct Someday {
 pub struct NewSomeday {
     pub title: String,
     pub notes: Option<String>,
-    pub category: Option<String>,
+    pub calendar: Option<String>,
     /// First day it would make sense, YYYY-MM-DD
     pub window_start: String,
     /// Last day, YYYY-MM-DD
@@ -116,18 +116,18 @@ fn window(start: &str, end: &str) -> Result<(String, String)> {
 
 pub async fn add_someday(ctx: Ctx<'_>, new: NewSomeday) -> Result<Done> {
     let (start, end) = window(&new.window_start, &new.window_end)?;
-    let category = match new.category.as_deref().filter(|c| !c.is_empty()) {
-        Some(c) => categories::find(ctx.app, ctx.user.id, c).await?.name,
+    let calendar = match new.calendar.as_deref().filter(|c| !c.is_empty()) {
+        Some(c) => calendars::find(ctx.app, ctx.user, c).await?.name,
         None => String::new(),
     };
     let id = sqlx::query(
-        "INSERT INTO someday (user_id, title, notes, category, window_start, window_end, window_label, surfaced)
+        "INSERT INTO someday (user_id, title, notes, calendar, window_start, window_end, window_label, surfaced)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(ctx.user.id)
     .bind(new.title.trim())
     .bind(new.notes.unwrap_or_default())
-    .bind(category)
+    .bind(calendar)
     // A window already open when it is created needs no announcement.
     .bind(&start)
     .bind(&end)
@@ -319,7 +319,7 @@ pub async fn update_waiting(ctx: Ctx<'_>, c: WaitingChanges) -> Result<Done> {
 pub struct Routine {
     pub id: i64,
     pub title: String,
-    pub category: String,
+    pub calendar: String,
     pub mode: String,
     pub every: i64,
     pub unit: String,
@@ -335,7 +335,7 @@ pub struct Routine {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct NewRoutine {
     pub title: String,
-    pub category: String,
+    pub calendar: String,
     /// "fixed" follows the calendar (every Tuesday, the 5th of each month); "after_done" counts from the last time it was done
     pub mode: String,
     pub every: u32,
@@ -346,7 +346,7 @@ pub struct NewRoutine {
 }
 
 const ROUTINE_COLUMNS: &str =
-    "id, title, category, mode, every, unit, anchor, next_due, last_done, tasklist_id, task_id";
+    "id, title, calendar, mode, every, unit, anchor, next_due, last_done, tasklist_id, task_id";
 
 pub async fn routines(ctx: Ctx<'_>) -> Result<Vec<Routine>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
@@ -358,12 +358,12 @@ pub async fn routines(ctx: Ctx<'_>) -> Result<Vec<Routine>> {
 }
 
 /// Creates the task for the routine's next occurrence and links the two.
-async fn spawn_task(ctx: Ctx<'_>, routine_id: i64, title: &str, category: &str, due: &str) -> Result<()> {
+async fn spawn_task(ctx: Ctx<'_>, routine_id: i64, title: &str, calendar: &str, due: &str) -> Result<()> {
     let done = tasks::create(
         ctx,
         tasks::NewTask {
             title: title.into(),
-            category: category.into(),
+            calendar: calendar.into(),
             due_date: Some(due.into()),
             ..Default::default()
         },
@@ -396,14 +396,14 @@ pub async fn add_routine(ctx: Ctx<'_>, new: NewRoutine) -> Result<Done> {
     if new.every < 1 {
         bail!("every must be at least 1");
     }
-    let category = categories::find(ctx.app, ctx.user.id, &new.category).await?;
+    let target = calendars::find(ctx.app, ctx.user, &new.calendar).await?;
     let id = sqlx::query(
-        "INSERT INTO routines (user_id, title, category, mode, every, unit, anchor, next_due)
+        "INSERT INTO routines (user_id, title, calendar, mode, every, unit, anchor, next_due)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(ctx.user.id)
     .bind(new.title.trim())
-    .bind(&category.name)
+    .bind(&target.name)
     .bind(&new.mode)
     .bind(new.every)
     .bind(&new.unit)
@@ -412,7 +412,7 @@ pub async fn add_routine(ctx: Ctx<'_>, new: NewRoutine) -> Result<Done> {
     .execute(&ctx.app.db)
     .await?
     .last_insert_rowid();
-    spawn_task(ctx, id, new.title.trim(), &category.name, &due.to_string()).await?;
+    spawn_task(ctx, id, new.title.trim(), &target.name, &due.to_string()).await?;
     let summary = tf(ctx.lang(), Msg::RoutineAdded, &[("title", new.title.trim())]);
     journal::record_row(ctx, &summary, "routines", id, None).await?;
     Ok(Done::new(summary).with(serde_json::json!({ "id": id })))
@@ -443,7 +443,12 @@ pub async fn advance_routine(ctx: Ctx<'_>, task_id: &str) -> Result<()> {
         .bind(ctx.user.id)
         .execute(&ctx.app.db)
         .await?;
-    spawn_task(ctx, r.id, &r.title, &r.category, &next.to_string()).await?;
+    // If its calendar is gone, the routine carries on in the main one.
+    let target = match calendars::find(ctx.app, ctx.user, &r.calendar).await {
+        Ok(found) => found.name,
+        Err(_) => "main".into(),
+    };
+    spawn_task(ctx, r.id, &r.title, &target, &next.to_string()).await?;
     let summary = format!("{} → {}", r.title, i18n::date(ctx.lang(), next, today));
     let after = journal::snapshot(ctx, "routines", r.id).await?;
     journal::record(

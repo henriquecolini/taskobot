@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use jiff::civil::{Date, Time};
 use serde::Serialize;
 
-use super::{Ctx, categories, local, tasks};
+use super::{Ctx, calendars, local, tasks};
 use crate::{google::calendar::When, timeutil};
 
 #[derive(Debug, Clone, Serialize)]
@@ -49,7 +49,7 @@ pub async fn events_between(ctx: Ctx<'_>, from: i64, to: i64, search: Option<&st
     let google = ctx.google();
     let tz = ctx.tz();
     let mut found = Vec::new();
-    for calendar in categories::readable(ctx.app, ctx.user.id).await? {
+    for calendar in calendars::readable(ctx.app, ctx.user).await? {
         for e in google.events(&calendar.calendar_id, from, to, search).await? {
             let (date, until, start, end) = match (e.start, e.end) {
                 (When::Day(a), b) => {
@@ -71,7 +71,7 @@ pub async fn events_between(ctx: Ctx<'_>, from: i64, to: i64, search: Option<&st
                 }
             };
             found.push(AgendaEvent {
-                calendar: calendar.summary.clone(),
+                calendar: calendar.name.clone(),
                 calendar_id: calendar.calendar_id.clone(),
                 event_id: e.id,
                 title: e.title,

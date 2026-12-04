@@ -101,11 +101,17 @@ impl World {
     pub async fn configured(change: impl FnOnce(&mut Config)) -> World {
         let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/common/fake_claude.py");
         let google: google::Shared = Default::default();
+        google.lock().unwrap().calendars.push((
+            "me@example.com".into(),
+            "me@example.com".into(),
+            "owner".into(),
+            true,
+        ));
         google
             .lock()
             .unwrap()
-            .calendars
-            .push(("me@example.com".into(), "Main".into(), "owner".into(), true));
+            .tasklists
+            .push(("default".into(), "My Tasks".into()));
         let google_url = serve(google::router(google.clone())).await;
         let telegram: Chat = Default::default();
         let telegram_url = serve(Router::new().fallback(bot_api).with_state(telegram.clone())).await;
@@ -312,8 +318,8 @@ impl World {
         self.press(who, "lang:en").await;
         assert_eq!(self.google_callback(mark).await, 200);
         self.press(who, "cal:done").await;
-        if self.user(who).await.step == "categories" {
-            self.press(who, "cats:ok").await;
+        if self.user(who).await.step == "starter" {
+            self.press(who, "starter:yes").await;
         }
         self.say(who, secret).await;
         assert!(self.user(who).await.ready(), "{:?}", self.sent(who, mark));

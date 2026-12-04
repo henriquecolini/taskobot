@@ -56,6 +56,16 @@ impl Google<'_> {
             .collect())
     }
 
+    /// The list Google Tasks puts things in when none is chosen.
+    pub async fn default_tasklist(&self) -> Result<String> {
+        let path = ["users", "@me", "lists", "@default"];
+        let v = self.call(Tasks, Method::GET, &path, &[], None).await?;
+        v["id"]
+            .as_str()
+            .map(str::to_string)
+            .context("Google sent no task list id")
+    }
+
     pub async fn rename_tasklist(&self, list: &str, name: &str) -> Result<()> {
         let body = json!({ "title": name });
         let path = ["users", "@me", "lists", list];

@@ -124,9 +124,20 @@ async fn handle(State(state): State<Shared>, method: Method, uri: Uri, body: Byt
         ("GET", ["calendar", "v3", "users", "me", "settings", "timezone"]) => {
             ok(json!({ "value": "America/Sao_Paulo" }))
         }
-        ("GET", ["calendar", "v3", "users", "me", "calendarList"]) => ok(json!({ "items": g.calendars.iter()
-            .map(|(id, summary, role, primary)| json!({ "id": id, "summary": summary, "accessRole": role, "primary": primary }))
-            .collect::<Vec<_>>() })),
+        ("GET", ["calendar", "v3", "users", "me", "calendarList"]) => {
+            let items: Vec<Value> = g
+                .calendars
+                .iter()
+                .map(|(id, summary, role, primary)| {
+                    let mut entry = json!({ "id": id, "summary": summary, "accessRole": role, "primary": primary });
+                    if let Some(look) = g.looks.get(id) {
+                        merge(&mut entry, look);
+                    }
+                    entry
+                })
+                .collect();
+            ok(json!({ "items": items }))
+        }
         ("POST", ["calendar", "v3", "calendars"]) => {
             let id = format!("{}@group", g.id("cal"));
             g.calendars.push((
@@ -185,17 +196,19 @@ async fn handle(State(state): State<Shared>, method: Method, uri: Uri, body: Byt
             }
         }
         (verb, ["tasks", "v1", "users", "@me", "lists", id]) => {
-            let Some(i) = g.tasklists.iter().position(|l| l.0 == *id) else {
+            let id = if *id == "@default" { "default" } else { id };
+            let Some(i) = g.tasklists.iter().position(|l| l.0 == id) else {
                 return not_found();
             };
             match verb {
+                "GET" => ok(json!({ "id": id })),
                 "PATCH" => {
                     g.tasklists[i].1 = body["title"].as_str().unwrap().into();
                     ok(json!({ "id": id }))
                 }
                 "DELETE" => {
                     g.tasklists.remove(i);
-                    g.tasks.remove(*id);
+                    g.tasks.remove(id);
                     StatusCode::NO_CONTENT.into_response()
                 }
                 _ => not_found(),

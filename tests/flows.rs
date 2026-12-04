@@ -38,8 +38,9 @@ async fn onboarding_connects_google_and_claude() {
     let google = w.google.lock().unwrap();
     for name in ["Personal", "Work", "Health", "Home"] {
         assert!(google.calendars.iter().any(|c| c.1 == name), "{name} calendar");
-        assert!(google.tasklists.iter().any(|l| l.1 == name), "{name} task list");
     }
+    // Task lists appear when first needed.
+    assert_eq!(google.tasklists.len(), 1);
     drop(google);
     // The token message was deleted and the token is not stored in the clear.
     assert!(
@@ -77,7 +78,7 @@ async fn chat_creates_an_event_that_can_be_undone() {
         .chat(
             OWNER,
             "bob invited me over next friday at 19",
-            json!([["create_event", { "title": "Bob's place", "category": "Personal", "start": "2026-12-11T19:00", "kind": "visit" }]]),
+            json!([["create_event", { "title": "Bob's place", "calendar": "Personal", "start": "2026-12-11T19:00", "kind": "visit" }]]),
         )
         .await;
     assert_eq!(results[0]["status"], "done");
@@ -138,7 +139,7 @@ async fn deleting_needs_a_button_press_and_can_be_undone() {
         .chat(
             OWNER,
             "dentist monday 9",
-            json!([["create_event", { "title": "Dentist", "category": "Health", "start": "2026-12-07T09:00" }]]),
+            json!([["create_event", { "title": "Dentist", "calendar": "Health", "start": "2026-12-07T09:00" }]]),
         )
         .await;
     let ids =
@@ -176,7 +177,7 @@ async fn undo_refuses_when_the_item_changed_since() {
     w.chat(
         OWNER,
         "lunch",
-        json!([["create_event", { "title": "Lunch", "category": "Personal", "start": "2026-12-07T12:00" }]]),
+        json!([["create_event", { "title": "Lunch", "calendar": "Personal", "start": "2026-12-07T12:00" }]]),
     )
     .await;
     let personal = w.calendar("Personal");
@@ -215,7 +216,7 @@ async fn events_with_guests_ask_before_changing() {
 async fn event_reminders_fire_at_their_lead_times() {
     let w = World::new().await;
     w.onboard(OWNER, TOKEN).await;
-    w.chat(OWNER, "bob saturday 19h", json!([["create_event", { "title": "Bob's place", "category": "Personal", "start": "2026-12-05T19:00", "kind": "visit" }]]))
+    w.chat(OWNER, "bob saturday 19h", json!([["create_event", { "title": "Bob's place", "calendar": "Personal", "start": "2026-12-05T19:00", "kind": "visit" }]]))
         .await;
     let mark = w.mark();
     scheduler::tick(&w.app).await.unwrap();
@@ -244,7 +245,7 @@ async fn event_reminders_fire_at_their_lead_times() {
 async fn task_reminders_follow_up_until_done() {
     let w = World::new().await;
     w.onboard(OWNER, TOKEN).await;
-    w.chat(OWNER, "send the report today at 17", json!([["create_task", { "title": "Send report", "category": "Work", "due_date": "2026-12-04", "due_time": "17:00" }]]))
+    w.chat(OWNER, "send the report today at 17", json!([["create_task", { "title": "Send report", "calendar": "Work", "due_date": "2026-12-04", "due_time": "17:00" }]]))
         .await;
     let reminded = |mark| w.sent(OWNER, mark).iter().any(|t| t.contains("📌 Task: Send report"));
     // An hour before 17:00 local.
@@ -271,7 +272,7 @@ async fn task_reminders_follow_up_until_done() {
 async fn completing_a_task_in_google_advances_its_routine() {
     let w = World::new().await;
     w.onboard(OWNER, TOKEN).await;
-    w.chat(OWNER, "change the filter every 3 months", json!([["add_routine", { "title": "Change filter", "category": "Home", "mode": "after_done", "every": 3, "unit": "month", "first_due": "2026-12-10" }]]))
+    w.chat(OWNER, "change the filter every 3 months", json!([["add_routine", { "title": "Change filter", "calendar": "Home", "mode": "after_done", "every": 3, "unit": "month", "first_due": "2026-12-10" }]]))
         .await;
     {
         let mut google = w.google.lock().unwrap();
@@ -297,7 +298,7 @@ async fn completing_a_task_in_google_advances_its_routine() {
 async fn outside_changes_are_reported_and_own_changes_are_not() {
     let w = World::new().await;
     w.onboard(OWNER, TOKEN).await;
-    w.chat(OWNER, "bob saturday 19h", json!([["create_event", { "title": "Bob's place", "category": "Personal", "start": "2026-12-05T19:00", "repeat": null }]]))
+    w.chat(OWNER, "bob saturday 19h", json!([["create_event", { "title": "Bob's place", "calendar": "Personal", "start": "2026-12-05T19:00", "repeat": null }]]))
         .await;
     let mark = w.mark();
     scheduler::sync_all(&w.app).await.unwrap();
@@ -355,7 +356,7 @@ async fn outside_changes_are_reported_and_own_changes_are_not() {
 async fn an_event_moved_in_google_moves_its_reminder() {
     let w = World::new().await;
     w.onboard(OWNER, TOKEN).await;
-    w.chat(OWNER, "dentist monday 9", json!([["create_event", { "title": "Dentist", "category": "Health", "start": "2026-12-07T09:00", "remind": ["1h"] }]]))
+    w.chat(OWNER, "dentist monday 9", json!([["create_event", { "title": "Dentist", "calendar": "Health", "start": "2026-12-07T09:00", "remind": ["1h"] }]]))
         .await;
     let health = w.calendar("Health");
     {
@@ -376,7 +377,7 @@ async fn an_event_moved_in_google_moves_its_reminder() {
 async fn tentative_plans_are_confirmed_by_button() {
     let w = World::new().await;
     w.onboard(OWNER, TOKEN).await;
-    w.chat(OWNER, "bob might have me over on the 11th", json!([["create_event", { "title": "Bob's place", "category": "Personal", "start": "2026-12-11T19:00", "tentative": true, "remind": [] }]]))
+    w.chat(OWNER, "bob might have me over on the 11th", json!([["create_event", { "title": "Bob's place", "calendar": "Personal", "start": "2026-12-11T19:00", "tentative": true, "remind": [] }]]))
         .await;
     let personal = w.calendar("Personal");
     assert_eq!(
@@ -580,7 +581,7 @@ async fn the_briefing_is_sent_once_a_day() {
     w.chat(
         OWNER,
         "gym monday",
-        json!([["create_event", { "title": "Gym", "category": "Health", "start": "2026-12-04T18:00" }]]),
+        json!([["create_event", { "title": "Gym", "calendar": "Health", "start": "2026-12-04T18:00" }]]),
     )
     .await;
     // The fake only follows its plan for runs with tools, so a briefing gets the default reply.
@@ -615,24 +616,6 @@ async fn settings_changed_by_chat_can_be_undone() {
     assert!(!w.user(OWNER).await.settings.alerts);
     w.press(OWNER, &w.button(OWNER, mark, "undo:")).await;
     assert!(w.user(OWNER).await.settings.alerts);
-}
-
-#[tokio::test]
-async fn category_calendars_stay_ticked_and_are_recreated_if_lost() {
-    let w = World::new().await;
-    w.onboard(OWNER, TOKEN).await;
-    let user = w.user(OWNER).await;
-    let calendars = taskobot::domain::categories::calendars(&w.app, user.id).await.unwrap();
-    let index = calendars.iter().position(|c| c.summary == "Work").unwrap();
-    w.press(OWNER, &format!("cal:{index}")).await;
-    assert!(taskobot::domain::categories::calendars(&w.app, user.id).await.unwrap()[index].selected);
-
-    let lost = w.calendar("Work");
-    w.google.lock().unwrap().calendars.retain(|c| c.0 != lost);
-    let mark = w.mark();
-    w.press(OWNER, "conn:google").await;
-    assert_eq!(w.google_callback(mark).await, 200);
-    assert_ne!(w.calendar("Work"), lost);
 }
 
 #[tokio::test]

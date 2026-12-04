@@ -10,7 +10,7 @@ use super::render::{self, Keyboard, button, escape};
 use crate::{
     App, agent,
     domain::{
-        Ctx, categories, credentials, new_turn_id,
+        Ctx, calendars, credentials, new_turn_id,
         users::{self, User, step},
     },
     google::{Google, oauth},
@@ -36,13 +36,13 @@ pub async fn prompt(app: &App, user: &User) -> Result<()> {
             )
             .await
         }
-        step::CATEGORIES => {
-            let text = tf(
-                user.lang,
-                Msg::ChooseCategories,
-                &[("names", &t(user.lang, Msg::DefaultCategories))],
-            );
-            let keyboard = vec![vec![button(t(user.lang, Msg::CreateThese), "cats:ok")]];
+        step::STARTER => {
+            let names = missing_starters(app, user).await?.join(", ");
+            let text = tf(user.lang, Msg::OfferCalendars, &[("names", &names)]);
+            let keyboard = vec![vec![
+                button(t(user.lang, Msg::CreateThese), "starter:yes"),
+                button(t(user.lang, Msg::NoThanks), "starter:no"),
+            ]];
             render::send(app, user.chat_id, &text, keyboard).await
         }
         step::CLAUDE => ask_claude(app, user).await,
@@ -95,9 +95,8 @@ pub async fn choose_language(app: &App, user: &User, code: &str) -> Result<()> {
 /// Runs after the OAuth callback stored the tokens.
 pub async fn google_connected(app: &App, user: &User) -> Result<()> {
     let google = Google { app, user };
-    categories::refresh_calendars(app, user.id, &google.calendars().await?).await?;
     let turn = new_turn_id();
-    categories::repair(Ctx { app, user, turn: &turn }).await?;
+    calendars::refresh(Ctx { app, user, turn: &turn }).await?;
     let first_time = matches!(user.step.as_str(), step::LANGUAGE | step::GOOGLE);
     if first_time
         && let Ok(timezone) = google.timezone().await
@@ -114,15 +113,17 @@ pub async fn google_connected(app: &App, user: &User) -> Result<()> {
 }
 
 pub async fn calendar_keyboard(app: &App, user: &User) -> Result<Keyboard> {
-    let mut keyboard: Keyboard = categories::calendars(app, user.id)
+    let mut keyboard: Keyboard = calendars::all(app, user)
         .await?
         .iter()
-        .enumerate()
         .take(90)
-        .map(|(i, c)| {
+        .map(|c| {
             let mark = if c.selected { "✅" } else { "⬜" };
-            let name: String = c.summary.chars().take(40).collect();
-            vec![button(format!("{mark} {name}"), format!("cal:{i}"))]
+            let mut name: String = c.name.chars().take(40).collect();
+            if !c.writable {
+                name = format!("{name} ({})", t(user.lang, Msg::ReadOnly));
+            }
+            vec![button(format!("{mark} {name}"), format!("cal:{}", c.key))]
         })
         .collect();
     keyboard.push(vec![button(t(user.lang, Msg::Done), "cal:done")]);
@@ -130,8 +131,11 @@ pub async fn calendar_keyboard(app: &App, user: &User) -> Result<Keyboard> {
 }
 
 pub async fn calendar_pressed(app: &App, user: &User, which: &str, message: Option<MessageId>) -> Result<()> {
-    if let Ok(index) = which.parse::<usize>() {
-        categories::toggle_calendar(app, user.id, index).await?;
+    if let Ok(key) = which.parse::<i64>() {
+        let turn = new_turn_id();
+        if !calendars::toggle(Ctx { app, user, turn: &turn }, key).await? {
+            return render::say(app, user, Msg::KeepOneCalendar).await;
+        }
         if let Some(message) = message {
             let markup = InlineKeyboardMarkup::new(calendar_keyboard(app, user).await?);
             app.bot
@@ -145,10 +149,10 @@ pub async fn calendar_pressed(app: &App, user: &User, which: &str, message: Opti
         let _ = app.bot.edit_message_reply_markup(ChatId(user.chat_id), message).await;
     }
     if user.step == step::CALENDARS {
-        let next = if categories::all(app, user.id).await?.is_empty() {
-            step::CATEGORIES
-        } else {
+        let next = if missing_starters(app, user).await?.is_empty() {
             step::CLAUDE
+        } else {
+            step::STARTER
         };
         users::set_step(app, user.id, next).await?;
         advance(app, &reload(app, user).await?).await?;
@@ -156,6 +160,20 @@ pub async fn calendar_pressed(app: &App, user: &User, which: &str, message: Opti
         render::say(app, user, Msg::SettingsChanged).await?;
     }
     Ok(())
+}
+
+/// The suggested calendars the user does not already use.
+async fn missing_starters(app: &App, user: &User) -> Result<Vec<String>> {
+    let have: Vec<String> = calendars::usable(app, user)
+        .await?
+        .iter()
+        .map(|c| c.name.to_lowercase())
+        .collect();
+    Ok(t(user.lang, Msg::StarterCalendars)
+        .split(", ")
+        .filter(|name| !have.contains(&name.to_lowercase()))
+        .map(str::to_string)
+        .collect())
 }
 
 /// Skips the Claude step when a credential is already stored, then prompts.
@@ -166,30 +184,35 @@ async fn advance(app: &App, user: &User) -> Result<()> {
     prompt(app, user).await
 }
 
-/// `names` is the comma-separated reply, or `None` for the suggested set.
-pub async fn create_categories(app: &App, user: &User, names: Option<&str>) -> Result<()> {
-    if user.step != step::CATEGORIES {
+/// The answer to the offer of new calendars: `Some` names typed by the user, or the suggested ones.
+/// `create: false` keeps just what they have.
+pub async fn starter_calendars(app: &App, user: &User, create: bool, names: Option<&str>) -> Result<()> {
+    if user.step != step::STARTER {
         return Ok(());
     }
-    let defaults = t(user.lang, Msg::DefaultCategories);
-    let names: Vec<&str> = names
-        .unwrap_or(&defaults)
-        .split(',')
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-        .take(10)
-        .collect();
-    if names.is_empty() {
-        return prompt(app, user).await;
+    if create {
+        let names: Vec<String> = match names {
+            Some(typed) => typed
+                .split(',')
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .take(10)
+                .map(str::to_string)
+                .collect(),
+            None => missing_starters(app, user).await?,
+        };
+        if names.is_empty() {
+            return prompt(app, user).await;
+        }
+        let turn = new_turn_id();
+        let ctx = Ctx { app, user, turn: &turn };
+        let mut created = Vec::new();
+        for name in names {
+            created.push(calendars::create(ctx, &name).await?.name);
+        }
+        let text = tf(user.lang, Msg::CalendarsCreated, &[("names", &created.join(", "))]);
+        render::send(app, user.chat_id, &text, vec![]).await?;
     }
-    let turn = new_turn_id();
-    let ctx = Ctx { app, user, turn: &turn };
-    let mut created = Vec::new();
-    for name in names {
-        created.push(categories::create(ctx, name).await?.name);
-    }
-    let text = tf(user.lang, Msg::CategoriesCreated, &[("names", &created.join(", "))]);
-    render::send(app, user.chat_id, &text, vec![]).await?;
     users::set_step(app, user.id, step::CLAUDE).await?;
     advance(app, &reload(app, user).await?).await
 }

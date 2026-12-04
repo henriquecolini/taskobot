@@ -69,7 +69,7 @@ in front of port 8080 (add a `ports:` entry to the compose file).
 ## 5. First conversation
 
 Send `/start` to your bot. It asks for your language, sends a Google sign-in link, lets you tick which calendars
-it may read, creates the category calendars, and asks for Claude:
+it should use, offers to create Personal, Work, Health and Home, and asks for Claude:
 
 - **Owner, subscription:** run `claude setup-token` on your computer and paste the token in the chat. The bot
   deletes your message and stores the token encrypted.

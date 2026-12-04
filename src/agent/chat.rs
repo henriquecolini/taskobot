@@ -7,7 +7,7 @@ use anyhow::Result;
 use super::{Failure, Request, Session};
 use crate::{
     App,
-    domain::{Ctx, categories, local, users::User},
+    domain::{Ctx, calendars, local, users::User},
     timeutil,
 };
 
@@ -54,12 +54,27 @@ pub async fn preamble(ctx: Ctx<'_>, new_session: bool) -> Result<String> {
     if !ctx.user.name.is_empty() {
         out.push_str(&format!("User's name: {}\n", ctx.user.name));
     }
-    let names: Vec<String> = categories::all(ctx.app, ctx.user.id)
+    let (writable, read_only): (Vec<_>, Vec<_>) = calendars::readable(ctx.app, ctx.user)
         .await?
         .into_iter()
-        .map(|c| c.name)
+        .partition(|c| c.writable);
+    let names: Vec<String> = writable
+        .into_iter()
+        .map(|c| if c.main { format!("{} (main)", c.name) } else { c.name })
         .collect();
-    out.push_str(&format!("Categories: {}\n", names.join(", ")));
+    out.push_str(&format!(
+        "Calendars: {}
+",
+        names.join(", ")
+    ));
+    if !read_only.is_empty() {
+        let names: Vec<String> = read_only.into_iter().map(|c| c.name).collect();
+        out.push_str(&format!(
+            "Read-only calendars: {}
+",
+            names.join(", ")
+        ));
+    }
     let preferences = local::preferences(ctx).await?;
     if !preferences.is_empty() {
         out.push_str("Preferences:\n");

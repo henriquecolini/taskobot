@@ -14,8 +14,9 @@ bot's own SQLite database and can be exported with `/export`.
 
 - **Natural chat** in English or Brazilian Portuguese: text, voice notes, forwarded messages, photos and
   screenshots, PDFs and `.ics` files.
-- **Calendar and tasks**, one Google calendar and task list per category (Personal, Work, Health, Home to start).
-  It reads every calendar you tick, so "am I free Friday?" is answered properly.
+- **Calendar and tasks** in your own Google calendars. It reads every calendar you tick, so "am I free Friday?"
+  is answered properly, adds things to the one that fits, and keeps each calendar's tasks in a task list of the
+  same name. It can set up Personal, Work, Health and Home if you want them.
 - **Manage calendars** by asking: rename, recolour or delete them. Deleting always asks first and is permanent.
 - **Act, then undo.** Changes happen right away with an Undo button. Deleting, and changing events that have
   other guests, waits for you to press Confirm. It never invites anyone.

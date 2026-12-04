@@ -1,10 +1,10 @@
-//! Changes that wait for a button press: deletions, events with guests, new categories.
+//! Changes that wait for a button press: deletions, events with guests, new calendars.
 //! The model can only propose these; nothing it says executes them.
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{Ctx, Done, calendars, categories, events, local, tasks};
+use super::{Ctx, Done, calendars, events, local, tasks};
 use crate::i18n::{Msg, tf};
 
 const TTL: i64 = 48 * 3600;
@@ -12,12 +12,27 @@ const TTL: i64 = 48 * 3600;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
-    DeleteEvent { calendar: String, event: String },
+    DeleteEvent {
+        calendar: String,
+        event: String,
+    },
     UpdateEvent(events::EventChanges),
-    DeleteTask { list: String, task: String },
-    DeleteRow { table: String, id: i64, title: String },
-    CreateCategory { name: String },
-    DeleteCalendar { calendar: String },
+    DeleteTask {
+        list: String,
+        task: String,
+    },
+    DeleteRow {
+        table: String,
+        id: i64,
+        title: String,
+    },
+    #[serde(alias = "create_category")]
+    CreateCalendar {
+        name: String,
+    },
+    DeleteCalendar {
+        calendar: String,
+    },
 }
 
 pub async fn propose(ctx: Ctx<'_>, question: String, action: Action) -> Result<Done> {
@@ -77,9 +92,9 @@ pub async fn confirm(ctx: Ctx<'_>, id: i64) -> Result<Option<Done>> {
         Action::DeleteTask { list, task } => tasks::apply_delete(ctx, &list, &task).await?,
         Action::DeleteRow { table, id, title } => local::apply_delete(ctx, &table, id, &title).await?,
         Action::DeleteCalendar { calendar } => calendars::apply_delete(ctx, &calendar).await?,
-        Action::CreateCategory { name } => {
-            categories::create(ctx, &name).await?;
-            Done::new(tf(ctx.lang(), Msg::CategoryAdded, &[("title", &name)]))
+        Action::CreateCalendar { name } => {
+            calendars::create(ctx, &name).await?;
+            Done::new(tf(ctx.lang(), Msg::CalendarAdded, &[("title", &name)]))
         }
     };
     Ok(Some(done))

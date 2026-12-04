@@ -88,7 +88,7 @@ async fn route(app: &Arc<App>, user: &User, msg: &Message, first_contact: bool) 
     }
     if !user.ready() {
         return match (user.step.as_str(), msg.text()) {
-            (step::CATEGORIES, Some(names)) => onboarding::create_categories(app, user, Some(names)).await,
+            (step::STARTER, Some(names)) => onboarding::starter_calendars(app, user, true, Some(names)).await,
             _ => onboarding::prompt(app, user).await,
         };
     }

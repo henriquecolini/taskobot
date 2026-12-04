@@ -4,7 +4,6 @@
 pub mod agenda;
 pub mod attachments;
 pub mod calendars;
-pub mod categories;
 pub mod credentials;
 pub mod events;
 pub mod journal;

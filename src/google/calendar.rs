@@ -104,6 +104,8 @@ pub struct CalendarInfo {
     pub summary: String,
     pub writable: bool,
     pub primary: bool,
+    /// The user gave it a personal name.
+    pub renamed: bool,
 }
 
 /// A calendar as it appears in the user's list.
@@ -227,6 +229,7 @@ impl Google<'_> {
                         .into(),
                     writable: matches!(v["accessRole"].as_str(), Some("owner" | "writer")),
                     primary: v["primary"] == true,
+                    renamed: v["summaryOverride"].is_string(),
                 })
             })
             .collect())

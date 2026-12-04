@@ -81,9 +81,9 @@ pub async fn handle(app: &std::sync::Arc<App>, user: &User, data: &str, message:
             return onboarding::choose_language(app, user, first).await;
         }
         "cal" => return onboarding::calendar_pressed(app, user, first, message).await,
-        "cats" => {
+        "starter" => {
             clear(app, user, message).await;
-            return onboarding::create_categories(app, user, None).await;
+            return onboarding::starter_calendars(app, user, first == "yes", None).await;
         }
         "conn" => {
             clear(app, user, message).await;

@@ -10,7 +10,7 @@ pub mod step {
     pub const LANGUAGE: &str = "language";
     pub const GOOGLE: &str = "google";
     pub const CALENDARS: &str = "calendars";
-    pub const CATEGORIES: &str = "categories";
+    pub const STARTER: &str = "starter";
     pub const CLAUDE: &str = "claude";
     pub const READY: &str = "ready";
 }

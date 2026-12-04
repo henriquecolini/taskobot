@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use anyhow::Result;
 
 use crate::{
-    domain::{Ctx, categories, events::describe, local, meta, reminders, tasks},
+    domain::{Ctx, calendars, events::describe, local, meta, reminders, tasks},
     google::{self, calendar::Event, calendar::When},
     i18n::{Msg, tf},
 };
@@ -94,12 +94,14 @@ pub async fn absorb(ctx: Ctx<'_>, calendar_id: &str, event_id: &str) -> Result<(
 
 /// Compares every readable calendar with what was seen last time. Returns messages for the user.
 pub async fn calendars(ctx: Ctx<'_>) -> Result<Vec<String>> {
+    // Calendars renamed, added or deleted in Google show up here.
+    calendars::refresh(ctx).await?;
     let google = ctx.google();
     let tz = ctx.tz();
     let now = ctx.now();
     let mut listed: HashMap<String, bool> = HashMap::new();
     let mut current: Vec<Event> = Vec::new();
-    for calendar in categories::readable(ctx.app, ctx.user.id).await? {
+    for calendar in calendars::readable(ctx.app, ctx.user).await? {
         let (synced,): (bool,) =
             sqlx::query_as("SELECT synced FROM calendars WHERE user_id = ? AND calendar_id = ?")
                 .bind(ctx.user.id)

@@ -9,7 +9,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::domain::{
-    Ctx, agenda, attachments, calendars, categories, events, journal, local, pending, reminders, tasks, users,
+    Ctx, agenda, attachments, calendars, events, journal, local, pending, reminders, tasks, users,
 };
 use crate::{
     i18n::{Msg, t, tf},
@@ -161,15 +161,15 @@ pub fn definitions() -> Vec<Tool> {
         ),
         tool::<Nothing>("list_preferences", "Stored preferences with ids"),
         tool::<Id>("delete_preference", "Ask the user to confirm dropping a preference"),
-        tool::<Nothing>("list_categories", "Categories and readable calendars"),
-        tool::<Name>("propose_category", "Ask the user to approve a new category"),
+        tool::<Nothing>("list_calendars", "The user's calendars, with their ids"),
+        tool::<Name>("propose_calendar", "Ask the user to approve creating a new calendar"),
         tool::<calendars::CalendarChanges>(
             "update_calendar",
-            "Rename, recolour or describe a calendar. Renaming a category's calendar renames the category and its task list. Get ids from list_categories.",
+            "Rename, recolour or describe a calendar. Get ids from list_calendars.",
         ),
         tool::<CalendarRef>(
             "delete_calendar",
-            "Ask the user to confirm permanently deleting a calendar and its events. A category's task list goes with it.",
+            "Ask the user to confirm permanently deleting a calendar, with its events and tasks.",
         ),
         tool::<Setting>("change_setting", "Change one of the user's settings"),
     ]
@@ -246,21 +246,14 @@ pub async fn call(ctx: Ctx<'_>, name: &str, a: Value) -> Result<Value> {
         "add_preference" => out(local::add_preference(ctx, &args::<Text>(a)?.text).await?),
         "list_preferences" => out(local::preferences(ctx).await?),
         "delete_preference" => out(local::delete_preference(ctx, args::<Id>(a)?.id).await?),
-        "list_categories" => {
-            let names: Vec<String> = categories::all(ctx.app, ctx.user.id)
-                .await?
-                .into_iter()
-                .map(|c| c.name)
-                .collect();
-            Ok(json!({ "categories": names, "calendars": categories::readable(ctx.app, ctx.user.id).await? }))
-        }
-        "propose_category" => {
+        "list_calendars" => out(calendars::readable(ctx.app, ctx.user).await?),
+        "propose_calendar" => {
             let name = args::<Name>(a)?.name.trim().to_string();
-            if categories::find(ctx.app, ctx.user.id, &name).await.is_ok() {
-                bail!("that category already exists");
+            if calendars::find(ctx.app, ctx.user, &name).await.is_ok() {
+                bail!("that calendar already exists");
             }
-            let question = tf(ctx.lang(), Msg::ConfirmCategory, &[("title", &name)]);
-            out(pending::propose(ctx, question, pending::Action::CreateCategory { name }).await?)
+            let question = tf(ctx.lang(), Msg::ConfirmNewCalendar, &[("title", &name)]);
+            out(pending::propose(ctx, question, pending::Action::CreateCalendar { name }).await?)
         }
         "update_calendar" => out(calendars::update(ctx, args(a)?).await?),
         "delete_calendar" => out(calendars::propose_delete(ctx, &args::<CalendarRef>(a)?.calendar_id).await?),

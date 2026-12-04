@@ -39,5 +39,6 @@ To run locally: copy `.env.example` to `.env`, fill it in, `set -a; . ./.env; se
 ## Conventions
 
 - Runtime SQL is not checked at compile time, so a new query needs a test that runs it.
+- `tests/sweep.rs` fails if a tool offered to Claude is never called by it.
 - Migrations: `0001_init.sql` was edited freely before the first deployment. Once a database exists, add new
   files instead.

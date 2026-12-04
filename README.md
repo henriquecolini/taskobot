@@ -16,6 +16,7 @@ bot's own SQLite database and can be exported with `/export`.
   screenshots, PDFs and `.ics` files.
 - **Calendar and tasks**, one Google calendar and task list per category (Personal, Work, Health, Home to start).
   It reads every calendar you tick, so "am I free Friday?" is answered properly.
+- **Manage calendars** by asking: rename, recolour or delete them. Deleting always asks first and is permanent.
 - **Act, then undo.** Changes happen right away with an Undo button. Deleting, and changing events that have
   other guests, waits for you to press Confirm. It never invites anyone.
 - **Loosely dated things** ("dentist in January", "in six months") are kept aside and brought up when the time

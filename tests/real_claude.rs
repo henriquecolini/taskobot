@@ -146,3 +146,29 @@ async fn a_real_agent_reads_a_photo() {
         .expect("a note");
     assert!(files.contains("stored"), "the photo is attached: {files}");
 }
+
+#[tokio::test]
+#[ignore = "calls the real Claude CLI"]
+async fn a_real_agent_manages_calendars() {
+    let scripts = tempfile::tempdir().unwrap();
+    let w = World::with_claude(wrapper(scripts.path())).await;
+    w.onboard(OWNER, TOKEN).await;
+    w.say(OWNER, "/settings model haiku").await;
+    let names = || -> Vec<String> { w.google.lock().unwrap().calendars.iter().map(|c| c.1.clone()).collect() };
+
+    let mark = w.mark();
+    w.say(OWNER, "Rename my Work calendar to Studio and make it purple.")
+        .await;
+    w.settle().await;
+    println!("{}", w.sent(OWNER, mark).join("\n"));
+    assert!(names().contains(&"Studio".to_string()), "{:?}", names());
+
+    let mark = w.mark();
+    w.say(OWNER, "I don't need the Health calendar anymore, delete it.")
+        .await;
+    w.settle().await;
+    println!("{}", w.sent(OWNER, mark).join("\n---\n"));
+    assert!(names().contains(&"Health".to_string()), "waits for the button");
+    w.press(OWNER, &w.button(OWNER, mark, "ok:")).await;
+    assert!(!names().contains(&"Health".to_string()));
+}

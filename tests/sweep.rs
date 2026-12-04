@@ -72,6 +72,7 @@ async fn every_tool_runs_and_can_be_confirmed_and_undone() {
                 ["list_categories", {}],
                 ["change_setting", { "name": "briefing", "value": "07:15" }],
                 ["get_agenda", {}],
+                ["update_calendar", { "calendar_id": "$0.data.calendar_id", "name": "Job", "color": "#33B679", "description": "d" }],
             ]),
         )
         .await;
@@ -142,10 +143,11 @@ async fn every_tool_runs_and_can_be_confirmed_and_undone() {
             ["cancel_reminder", { "id": reminder }],
             ["delete_event", { "calendar_id": made[7]["data"]["calendar_id"], "event_id": made[7]["data"]["event_id"] }],
             ["propose_category", { "name": "Garden" }],
+            ["delete_calendar", { "calendar_id": w.calendar("Health") }],
         ]),
     )
     .await;
-    assert_eq!(press_all(&w, mark, "ok:").await, 6, "{:?}", w.sent(OWNER, mark));
+    assert_eq!(press_all(&w, mark, "ok:").await, 7, "{:?}", w.sent(OWNER, mark));
     assert!(w.google.lock().unwrap().calendars.iter().any(|c| c.1 == "Garden"));
     assert!(w.google.lock().unwrap().all_live_events().is_empty());
     w.say(OWNER, "/undo").await;

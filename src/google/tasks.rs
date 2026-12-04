@@ -56,6 +56,19 @@ impl Google<'_> {
             .collect())
     }
 
+    pub async fn rename_tasklist(&self, list: &str, name: &str) -> Result<()> {
+        let body = json!({ "title": name });
+        let path = ["users", "@me", "lists", list];
+        self.call(Tasks, Method::PATCH, &path, &[], Some(&body)).await?;
+        Ok(())
+    }
+
+    pub async fn delete_tasklist(&self, list: &str) -> Result<()> {
+        let path = ["users", "@me", "lists", list];
+        self.call(Tasks, Method::DELETE, &path, &[], None).await?;
+        Ok(())
+    }
+
     pub async fn create_tasklist(&self, name: &str) -> Result<String> {
         let v = self
             .call(

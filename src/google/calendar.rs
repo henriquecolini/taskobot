@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use jiff::{civil::Date, tz::TimeZone};
 use reqwest::Method;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{Google, GoogleError, Service::Calendar};
@@ -105,7 +106,95 @@ pub struct CalendarInfo {
     pub primary: bool,
 }
 
+/// A calendar as it appears in the user's list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CalendarEntry {
+    pub summary: String,
+    /// A personal name shown instead of the summary.
+    pub name_override: Option<String>,
+    pub description: String,
+    pub color: String,
+    pub owned: bool,
+    pub primary: bool,
+}
+
+impl CalendarEntry {
+    pub fn name(&self) -> &str {
+        self.name_override.as_deref().unwrap_or(&self.summary)
+    }
+}
+
 impl Google<'_> {
+    pub async fn calendar_entry(&self, calendar: &str) -> Result<CalendarEntry> {
+        let path = ["users", "me", "calendarList", calendar];
+        let v = self.call(Calendar, Method::GET, &path, &[], None).await?;
+        let text = |key: &str| v[key].as_str().unwrap_or_default().to_string();
+        Ok(CalendarEntry {
+            summary: text("summary"),
+            name_override: v["summaryOverride"].as_str().map(str::to_string),
+            description: text("description"),
+            color: text("backgroundColor").to_ascii_lowercase(),
+            owned: v["accessRole"] == "owner",
+            primary: v["primary"] == true,
+        })
+    }
+
+    /// Writes whatever differs between the two states.
+    pub async fn write_calendar(&self, calendar: &str, from: &CalendarEntry, to: &CalendarEntry) -> Result<()> {
+        let mut shared = serde_json::Map::new();
+        if from.summary != to.summary {
+            shared.insert("summary".into(), json!(to.summary));
+        }
+        if from.description != to.description {
+            shared.insert("description".into(), json!(to.description));
+        }
+        if !shared.is_empty() {
+            let body = shared.into();
+            self.call(Calendar, Method::PATCH, &["calendars", calendar], &[], Some(&body))
+                .await?;
+        }
+        let mut personal = serde_json::Map::new();
+        if from.name_override != to.name_override {
+            personal.insert("summaryOverride".into(), json!(to.name_override));
+        }
+        if from.color != to.color && !to.color.is_empty() {
+            let channel = |i: usize| to.color.get(i..i + 2).and_then(|h| u32::from_str_radix(h, 16).ok());
+            let light = channel(1).unwrap_or(0) * 3 + channel(3).unwrap_or(0) * 6 + channel(5).unwrap_or(0);
+            personal.insert("backgroundColor".into(), json!(to.color));
+            personal.insert(
+                "foregroundColor".into(),
+                json!(if light > 1400 { "#000000" } else { "#ffffff" }),
+            );
+        }
+        if !personal.is_empty() {
+            let body = personal.into();
+            let path = ["users", "me", "calendarList", calendar];
+            self.call(
+                Calendar,
+                Method::PATCH,
+                &path,
+                &[("colorRgbFormat", "true")],
+                Some(&body),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Deletes a calendar the user owns, with everything in it.
+    pub async fn delete_calendar(&self, calendar: &str) -> Result<()> {
+        self.call(Calendar, Method::DELETE, &["calendars", calendar], &[], None)
+            .await?;
+        Ok(())
+    }
+
+    /// Takes someone else's calendar off the user's list.
+    pub async fn remove_calendar(&self, calendar: &str) -> Result<()> {
+        let path = ["users", "me", "calendarList", calendar];
+        self.call(Calendar, Method::DELETE, &path, &[], None).await?;
+        Ok(())
+    }
+
     pub async fn timezone(&self) -> Result<String> {
         let v = self
             .call(

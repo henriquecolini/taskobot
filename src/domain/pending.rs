@@ -4,7 +4,7 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{Ctx, Done, categories, events, local, tasks};
+use super::{Ctx, Done, calendars, categories, events, local, tasks};
 use crate::i18n::{Msg, tf};
 
 const TTL: i64 = 48 * 3600;
@@ -17,6 +17,7 @@ pub enum Action {
     DeleteTask { list: String, task: String },
     DeleteRow { table: String, id: i64, title: String },
     CreateCategory { name: String },
+    DeleteCalendar { calendar: String },
 }
 
 pub async fn propose(ctx: Ctx<'_>, question: String, action: Action) -> Result<Done> {
@@ -75,6 +76,7 @@ pub async fn confirm(ctx: Ctx<'_>, id: i64) -> Result<Option<Done>> {
         Action::UpdateEvent(changes) => events::apply_update(ctx, changes).await?,
         Action::DeleteTask { list, task } => tasks::apply_delete(ctx, &list, &task).await?,
         Action::DeleteRow { table, id, title } => local::apply_delete(ctx, &table, id, &title).await?,
+        Action::DeleteCalendar { calendar } => calendars::apply_delete(ctx, &calendar).await?,
         Action::CreateCategory { name } => {
             categories::create(ctx, &name).await?;
             Done::new(tf(ctx.lang(), Msg::CategoryAdded, &[("title", &name)]))

@@ -133,6 +133,15 @@ messages! {
     PreferenceSaved => "Noted preference: {title}", "Preferência anotada: {title}";
     PreferenceRemoved => "Dropped preference: {title}", "Preferência removida: {title}";
     CategoryAdded => "New category “{title}”", "Nova categoria “{title}”";
+    CalendarUpdated => "Updated the calendar “{title}”", "Atualizei a agenda “{title}”";
+    CalendarRenamed => "Renamed the calendar “{before}” to “{title}”", "Renomeei a agenda “{before}” para “{title}”";
+    CalendarDeleted => "Deleted the calendar “{title}”", "Apaguei a agenda “{title}”";
+    CalendarRemoved => "Removed “{title}” from your calendars", "Tirei “{title}” das suas agendas";
+    ConfirmDeleteCalendar => "Permanently delete the calendar “{title}” and all its events, past ones included ({events} in the coming year)? This can't be undone.", "Apagar para sempre a agenda “{title}” e todos os eventos dela, inclusive os passados ({events} no próximo ano)? Não dá para desfazer.";
+    ConfirmRemoveCalendar => "Remove “{title}” from your Google Calendar? It stays for its owner, and only you can add it back.", "Tirar “{title}” do seu Google Agenda? Ela continua existindo para quem é dono, e só você pode adicioná-la de novo.";
+    AlsoTaskList => "The category and its task list go too ({tasks} open tasks).", "A categoria e a lista de tarefas dela também somem ({tasks} tarefas abertas).";
+    TaskListKept => "Google wouldn't delete its task list; you can remove it in Google Tasks.", "O Google não deixou apagar a lista de tarefas; você pode removê-la no Google Tarefas.";
+    UndoPermanent => "“{summary}” is permanent and can't be undone.", "“{summary}” é definitivo e não dá para desfazer.";
     SettingsChanged => "Settings updated", "Configurações atualizadas";
 
     // Confirmations and undo

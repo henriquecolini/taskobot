@@ -9,7 +9,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::domain::{
-    Ctx, agenda, attachments, categories, events, journal, local, pending, reminders, tasks, users,
+    Ctx, agenda, attachments, calendars, categories, events, journal, local, pending, reminders, tasks, users,
 };
 use crate::{
     i18n::{Msg, t, tf},
@@ -31,6 +31,11 @@ struct Range {
 struct EventRef {
     calendar_id: String,
     event_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct CalendarRef {
+    calendar_id: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -158,6 +163,14 @@ pub fn definitions() -> Vec<Tool> {
         tool::<Id>("delete_preference", "Ask the user to confirm dropping a preference"),
         tool::<Nothing>("list_categories", "Categories and readable calendars"),
         tool::<Name>("propose_category", "Ask the user to approve a new category"),
+        tool::<calendars::CalendarChanges>(
+            "update_calendar",
+            "Rename, recolour or describe a calendar. Renaming a category's calendar renames the category and its task list. Get ids from list_categories.",
+        ),
+        tool::<CalendarRef>(
+            "delete_calendar",
+            "Ask the user to confirm permanently deleting a calendar and its events. A category's task list goes with it.",
+        ),
         tool::<Setting>("change_setting", "Change one of the user's settings"),
     ]
 }
@@ -249,6 +262,8 @@ pub async fn call(ctx: Ctx<'_>, name: &str, a: Value) -> Result<Value> {
             let question = tf(ctx.lang(), Msg::ConfirmCategory, &[("title", &name)]);
             out(pending::propose(ctx, question, pending::Action::CreateCategory { name }).await?)
         }
+        "update_calendar" => out(calendars::update(ctx, args(a)?).await?),
+        "delete_calendar" => out(calendars::propose_delete(ctx, &args::<CalendarRef>(a)?.calendar_id).await?),
         "change_setting" => {
             let s: Setting = args(a)?;
             let before = users::setting(ctx.user, &s.name).filter(|_| s.name != "model");

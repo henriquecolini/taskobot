@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 
-use super::{Ctx, reminders, users};
-use crate::{google, google::Service};
+use super::{Ctx, calendars, reminders, users};
+use crate::{google, google::Service, google::calendar::CalendarEntry};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -52,6 +52,13 @@ pub enum Undo {
         list: String,
         copy: Value,
     },
+    CalendarChanged {
+        calendar: String,
+        before: CalendarEntry,
+        after: CalendarEntry,
+    },
+    /// Something that cannot be taken back.
+    Permanent,
     Setting {
         name: String,
         before: String,
@@ -224,6 +231,7 @@ pub async fn last_turn(ctx: Ctx<'_>) -> Result<Option<String>> {
 pub struct UndoReport {
     pub undone: Vec<String>,
     pub conflicts: Vec<String>,
+    pub permanent: Vec<String>,
 }
 
 /// Reverses a turn's changes, newest first.
@@ -248,7 +256,12 @@ pub async fn undo_turn(ctx: Ctx<'_>, turn: &str) -> Result<UndoReport> {
         if claimed == 0 {
             continue;
         }
-        match apply(ctx, serde_json::from_str(&op)?, &mut reverted).await {
+        let op = serde_json::from_str(&op)?;
+        if matches!(op, Undo::Permanent) {
+            report.permanent.push(summary);
+            continue;
+        }
+        match apply(ctx, op, &mut reverted).await {
             Ok(true) => report.undone.push(summary),
             Ok(false) => report.conflicts.push(summary),
             Err(e) if google::is_not_found(&e) => report.conflicts.push(summary),
@@ -356,6 +369,15 @@ async fn apply(ctx: Ctx<'_>, op: Undo, reverted: &mut HashMap<String, String>) -
                 super::tasks::refresh_reminder(ctx, &task).await?;
             }
         }
+        Undo::CalendarChanged {
+            calendar,
+            before,
+            after,
+        } => {
+            return calendars::revert(ctx, &calendar, &before, &after).await;
+        }
+        // Handled by the caller.
+        Undo::Permanent => return Ok(false),
         Undo::Setting { name, before, after } => {
             let Some(current) = users::by_id(ctx.app, user).await? else {
                 return Ok(false);

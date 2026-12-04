@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 pub struct Google {
     /// `(id, summary, access role, primary)`
     pub calendars: Vec<(String, String, String, bool)>,
+    /// Description, colour and personal name of a calendar.
+    pub looks: HashMap<String, Value>,
     pub events: HashMap<String, Vec<Value>>,
     pub tasklists: Vec<(String, String)>,
     pub tasks: HashMap<String, Vec<Value>>,
@@ -134,6 +136,70 @@ async fn handle(State(state): State<Shared>, method: Method, uri: Uri, body: Byt
                 false,
             ));
             ok(json!({ "id": id }))
+        }
+        (verb, ["calendar", "v3", "users", "me", "calendarList", id]) => {
+            let Some(i) = g.calendars.iter().position(|c| c.0 == *id) else {
+                return not_found();
+            };
+            match verb {
+                "PATCH" => {
+                    let look = g.looks.entry(id.to_string()).or_insert_with(|| json!({}));
+                    merge(look, &body);
+                }
+                "DELETE" => {
+                    g.calendars.remove(i);
+                    return StatusCode::NO_CONTENT.into_response();
+                }
+                _ => {}
+            }
+            let (id, summary, role, primary) = g.calendars[i].clone();
+            let mut entry = json!({ "id": id, "summary": summary, "accessRole": role, "primary": primary,
+                "backgroundColor": "#9fc6e7" });
+            if let Some(look) = g.looks.get(&id) {
+                merge(&mut entry, look);
+            }
+            ok(entry)
+        }
+        (verb, ["calendar", "v3", "calendars", id]) => {
+            let Some(i) = g.calendars.iter().position(|c| c.0 == *id) else {
+                return not_found();
+            };
+            assert_eq!(g.calendars[i].2, "owner", "only owners change or delete a calendar");
+            match verb {
+                "PATCH" => {
+                    if let Some(summary) = body["summary"].as_str() {
+                        g.calendars[i].1 = summary.into();
+                    }
+                    if !body["description"].is_null() {
+                        let look = g.looks.entry(id.to_string()).or_insert_with(|| json!({}));
+                        look["description"] = body["description"].clone();
+                    }
+                    ok(json!({ "id": id }))
+                }
+                "DELETE" => {
+                    g.calendars.remove(i);
+                    g.events.remove(*id);
+                    StatusCode::NO_CONTENT.into_response()
+                }
+                _ => not_found(),
+            }
+        }
+        (verb, ["tasks", "v1", "users", "@me", "lists", id]) => {
+            let Some(i) = g.tasklists.iter().position(|l| l.0 == *id) else {
+                return not_found();
+            };
+            match verb {
+                "PATCH" => {
+                    g.tasklists[i].1 = body["title"].as_str().unwrap().into();
+                    ok(json!({ "id": id }))
+                }
+                "DELETE" => {
+                    g.tasklists.remove(i);
+                    g.tasks.remove(*id);
+                    StatusCode::NO_CONTENT.into_response()
+                }
+                _ => not_found(),
+            }
         }
         ("GET", ["calendar", "v3", "calendars", calendar, "events"]) => {
             let min = instant(&json!({ "dateTime": query["timeMin"] }));

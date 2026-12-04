@@ -39,6 +39,9 @@ pub async fn undo(ctx: Ctx<'_>, turn: &str) -> Result<()> {
     for summary in &report.conflicts {
         lines.push(tf(lang, Msg::UndoConflict, &[("summary", summary)]));
     }
+    for summary in &report.permanent {
+        lines.push(tf(lang, Msg::UndoPermanent, &[("summary", summary)]));
+    }
     if lines.is_empty() {
         lines.push(t(lang, Msg::NothingToUndo));
     }
@@ -127,7 +130,13 @@ pub async fn handle(app: &std::sync::Arc<App>, user: &User, data: &str, message:
                 Some(done) => {
                     let note = format!("The user pressed Confirm, and it is done: {}", done.summary);
                     agent::chat::remember(app, user.id, "bot", &note).await?;
-                    let keyboard = vec![vec![render::button(t(lang, Msg::UndoButton), format!("undo:{turn}"))]];
+                    // Only offered when there is something to take back.
+                    let undoable = done.status != "permanent" && !journal::changes(ctx).await?.is_empty();
+                    let keyboard = if undoable {
+                        vec![vec![render::button(t(lang, Msg::UndoButton), format!("undo:{turn}"))]]
+                    } else {
+                        vec![]
+                    };
                     render::send(app, user.chat_id, &done.summary, keyboard).await
                 }
                 None => render::say(app, user, Msg::Expired).await,

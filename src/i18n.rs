@@ -192,6 +192,7 @@ messages! {
     ClaudeAuth => "Claude rejected your token. Send /connect and paste a new one.", "O Claude recusou seu token. Envie /connect e cole um novo.";
     ClaudeError => "Something went wrong while thinking: {error}", "Algo deu errado enquanto eu pensava: {error}";
     Retry => "🔄 Retry", "🔄 Tentar de novo";
+    Interrupted => "I was restarted while working on your last message.", "Fui reiniciado enquanto tratava sua última mensagem.";
     GenericError => "That didn't work: {error}", "Não deu certo: {error}";
 
     // Settings, status

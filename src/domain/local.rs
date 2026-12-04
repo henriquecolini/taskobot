@@ -370,11 +370,11 @@ async fn spawn_task(ctx: Ctx<'_>, routine_id: i64, title: &str, category: &str, 
     )
     .await?;
     let (list, task) = (done.data["list_id"].as_str(), done.data["task_id"].as_str());
-    if let Some(task) = task {
-        if let Some(mut m) = meta::get(ctx.app, ctx.user.id, meta::TASK, task).await? {
-            m.routine_id = Some(routine_id);
-            meta::put(ctx.app, ctx.user.id, meta::TASK, &m).await?;
-        }
+    if let Some(task) = task
+        && let Some(mut m) = meta::get(ctx.app, ctx.user.id, meta::TASK, task).await?
+    {
+        m.routine_id = Some(routine_id);
+        meta::put(ctx.app, ctx.user.id, meta::TASK, &m).await?;
     }
     sqlx::query("UPDATE routines SET tasklist_id = ?, task_id = ? WHERE id = ? AND user_id = ?")
         .bind(list)

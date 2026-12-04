@@ -130,4 +130,19 @@ async fn a_real_agent_reads_a_photo() {
     let events = w.google.lock().unwrap().live_events(&work);
     assert_eq!(events.len(), 1, "{:?}", w.google.lock().unwrap().all_live_events());
     assert_eq!(events[0]["start"]["dateTime"], "2026-12-12T12:30:00-03:00");
+
+    let mark = w.mark();
+    w.message(
+        OWNER,
+        serde_json::json!({ "caption": "keep this flyer in my notes",
+            "photo": [{ "file_id": "flyer", "file_unique_id": "flyer", "width": 900, "height": 240, "file_size": 9000 }] }),
+    )
+    .await;
+    w.settle().await;
+    println!("{}", w.sent(OWNER, mark).join("\n"));
+    let (files,): (String,) = sqlx::query_as("SELECT files FROM notes")
+        .fetch_one(&w.app.db)
+        .await
+        .expect("a note");
+    assert!(files.contains("stored"), "the photo is attached: {files}");
 }
